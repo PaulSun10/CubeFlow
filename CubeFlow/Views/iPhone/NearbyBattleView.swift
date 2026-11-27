@@ -9,46 +9,37 @@ struct NearbyBattleView: View {
     let timerTextStyle: AnyShapeStyle
     let scrambleTextStyle: AnyShapeStyle
     let formatDisplayedTime: (Double) -> String
-    let generateScramble: () -> String
     let onExit: () -> Void
 
-    @State private var roundID: String?
-    @State private var scramble = ""
     @State private var localElapsed: Double = 0
-    @State private var localStartDate: Date?
+    @State private var localStartDate: Double?
     @State private var isLocalRunning = false
     @State private var isLocalPressing = false
-    @State private var isRemotePressing = false
     @State private var localFinishedTime: Double?
-    @State private var remoteLiveTime: Double?
-    @State private var isRemoteRunning = false
-    @State private var remoteFinishedTime: Double?
-    @State private var hostScore = 0
-    @State private var guestScore = 0
-    @State private var didScoreRound = false
     @State private var displayTimer: Timer?
-    @State private var lastLiveTimeSentAt: Date?
     @State private var isTouchActive = false
+    @State private var nextRound = NearbyRoundPreparation()
+    @State private var nextRoundPermit: TimerScrambleWorkPermit?
+    @State private var waitingForHostScramble = false
+    @State private var scrambleGenerationFailed = false
+    @State private var activeConnectionID: UUID?
 
     private var isHost: Bool {
         manager.role == .host
     }
 
-    private var myScore: Int {
-        isHost ? hostScore : guestScore
-    }
+    private var roundID: String? { manager.room?.round?.id }
 
-    private var opponentScore: Int {
-        isHost ? guestScore : hostScore
+    private var canPlay: Bool {
+        guard let room = manager.room, room.round?.locked == false,
+              let player = room.players.first(where: { $0.id == manager.localID }) else { return false }
+        return player.connected && (player.status == .waiting || player.status == .ready)
     }
 
     private var displayedScramble: String {
-        scramble.isEmpty ? "…" : scramble
-    }
-
-    private var opponentDisplayedTime: Double? {
-        guard localFinishedTime != nil || remoteFinishedTime != nil else { return nil }
-        return remoteFinishedTime ?? remoteLiveTime
+        if let round = manager.room?.round { return round.scramble }
+        return currentAppLocalizedString(scrambleGenerationFailed
+            ? "timer.scramble_unavailable" : "event_attempt.generating_single")
     }
 
     var body: some View {
@@ -60,15 +51,38 @@ struct NearbyBattleView: View {
         }
         .onDisappear {
             invalidateTimer()
+            invalidateNextRound()
         }
         .onChange(of: manager.phase) { phase in
-            if phase == .connected, isHost, roundID == nil {
-                startNewHostRound()
+            if phase != .connected {
+                activeConnectionID = nil
+                resetRoundState()
             }
         }
-        .onChange(of: manager.receivedMessage) { received in
-            guard let received else { return }
-            handle(received.message)
+        .onChange(of: manager.connectionID) { _ in
+            synchronizeConnection()
+            if manager.phase == .connected, isHost { startNewHostRound() }
+        }
+        .onChange(of: manager.role) { _ in
+            if !isHost { invalidateNextRound() }
+        }
+        .onChange(of: selectedEvent) { _ in
+            invalidateNextRound()
+            if roundID == nil { startNewHostRound() }
+            else { prepareNextHostRound() }
+        }
+        .onChange(of: roundID) { _ in resetRoundTimes() }
+        .onChange(of: manager.room?.round?.locked) { locked in
+            if locked == true { invalidateTimer() }
+        }
+        .onChange(of: manager.room?.connectedCount) { count in
+            guard isHost, let count else { return }
+            if count < 2 { invalidateNextRound() }
+            else if roundID == nil { startNewHostRound() }
+            else { prepareNextHostRound() }
+        }
+        .onChange(of: manager.phase) { phase in
+            if phase == .connected, isHost, roundID == nil { startNewHostRound() }
         }
     }
 
@@ -82,6 +96,7 @@ struct NearbyBattleView: View {
         case .connected:
             battleContent
                 .onAppear {
+                    synchronizeConnection()
                     if isHost, roundID == nil {
                         startNewHostRound()
                     }
@@ -244,28 +259,21 @@ struct NearbyBattleView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if let remoteFinishedTime {
-                    Text(String(format: "timer.battle.nearby.opponent_time_format".localized, formatDisplayedTime(remoteFinishedTime)))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                } else if let opponentDisplayedTime {
-                    Text(String(format: "timer.battle.nearby.opponent_time_format".localized, formatDisplayedTime(opponentDisplayedTime)))
-                        .font(.system(size: 14, weight: isRemoteRunning ? .semibold : .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(isRemoteRunning ? AnyShapeStyle(Color.green.opacity(0.85)) : AnyShapeStyle(.secondary))
-                }
-
-                if isHost, didScoreRound {
-                    Button {
-                        startNewHostRound()
-                    } label: {
+                if isHost, waitingForHostScramble {
+                    ProgressView(currentAppLocalizedString("event_attempt.generating_single"))
+                } else if isHost, roundID != nil || scrambleGenerationFailed {
+                    Button(action: startNewHostRound) {
                         Label("timer.battle.nearby.next_round", systemImage: "arrow.clockwise")
                     }
                     .compatibleProminentButtonFromIOS16(tint: .blue)
-                } else if !isHost, didScoreRound {
+                    .disabled(manager.room?.canAdvance != true || isLocalRunning)
+                    if manager.room?.hasRunning == true || isLocalRunning {
+                        Text(currentAppLocalizedString("timer.battle.nearby.solves_in_progress"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else if manager.room?.players.contains(where: { $0.id == manager.localID && $0.status == .watching }) == true {
                     Text("timer.battle.nearby.waiting_next")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 0)
@@ -294,37 +302,34 @@ struct NearbyBattleView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 14) {
-            scoreColumn(title: "timer.battle.nearby.you", score: myScore)
-
-            VStack(spacing: 2) {
-                Text("timer.battle.nearby.vs")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.secondary)
-
-                if let connectedPeerName = manager.connectedPeerName {
-                    Text(connectedPeerName)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+        let players = manager.room?.players.sorted {
+            if $0.wins != $1.wins { return $0.wins > $1.wins }
+            return $0.id.uuidString < $1.id.uuidString
+        } ?? []
+        return ScrollView {
+            LazyVStack(spacing: 8) {
+                ForEach(players) { player in
+                    HStack {
+                        Text(player.name).lineLimit(1)
+                        if player.id == manager.localID {
+                            Text("timer.battle.nearby.you").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        if let time = player.seconds {
+                        Text(SolveMetrics.formatOfficialSingle(time, decimals: 2, numeralScope: .timer))
+                            .monospacedDigit()
+                        } else {
+                            Text(currentAppLocalizedString("timer.battle.nearby.status." + player.status.rawValue))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Label("\(player.wins)", systemImage: "trophy")
+                            .font(.caption.monospacedDigit())
+                    }
                 }
             }
-
-            scoreColumn(title: "timer.battle.nearby.opponent", score: opponentScore)
+            .padding(.trailing, 2)
         }
-    }
-
-    private func scoreColumn(title: LocalizedStringKey, score: Int) -> some View {
-        VStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
-
-            Text("\(score)")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .monospacedDigit()
-        }
-        .frame(maxWidth: .infinity)
+        .frame(maxHeight: min(208, CGFloat(players.count) * 30))
     }
 
     private var exitButton: some View {
@@ -333,9 +338,10 @@ struct NearbyBattleView: View {
             onExit()
         } label: {
             Image(systemName: "xmark")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: CircularDismissalMetrics.regular.glyph, weight: .medium))
                 .foregroundStyle(.primary)
-                .padding(13)
+                .frame(width: CircularDismissalMetrics.regular.diameter, height: CircularDismissalMetrics.regular.diameter)
+                .contentShape(Circle())
                 .compatibleGlassFromIOS16(in: Circle())
         }
         .buttonStyle(.plain)
@@ -368,64 +374,37 @@ struct NearbyBattleView: View {
         }
     }
 
-    private var remoteHasStartedOrFinished: Bool {
-        isRemoteRunning || remoteLiveTime != nil || remoteFinishedTime != nil
-    }
-
     private func pressLocalTimer() {
-        guard manager.phase == .connected, roundID != nil, !didScoreRound else { return }
-        guard !isLocalRunning, localFinishedTime == nil, !isLocalPressing else { return }
+        guard canPlay, !isLocalRunning, localFinishedTime == nil, !isLocalPressing else { return }
         isLocalPressing = true
-        sendReadyState(isReady: true)
+        manager.act(.ready)
     }
 
     private func releaseLocalTimer() {
-        guard manager.phase == .connected, roundID != nil, !didScoreRound else { return }
-        if isLocalRunning {
-            stopLocalTimer()
-            return
-        }
-
+        if isLocalRunning { stopLocalTimer(); return }
         guard isLocalPressing, localFinishedTime == nil else { return }
-        let canStart = isRemotePressing || remoteHasStartedOrFinished
         isLocalPressing = false
-        sendReadyState(isReady: false)
-        guard canStart else { return }
-        startLocalTimer()
-    }
-
-    private func startLocalTimer() {
+        guard canPlay, !waitingForHostScramble else { manager.act(.unready); return }
         localElapsed = 0
-        localStartDate = .now
+        localStartDate = EventAttemptClock.now()
         isLocalRunning = true
-        sendLiveTimeIfNeeded(force: true)
+        manager.act(.start)
         startDisplayTimerIfNeeded()
     }
 
     private func stopLocalTimer() {
         guard isLocalRunning else { return }
-        if let localStartDate {
-            localElapsed = Date().timeIntervalSince(localStartDate)
-        }
-        isLocalRunning = false
-        isLocalPressing = false
-        self.localStartDate = nil
+        if let start = localStartDate { localElapsed = EventAttemptClock.now() - start }
         localFinishedTime = localElapsed
         invalidateTimer()
-
-        if let roundID {
-            manager.send(.liveTime(roundID: roundID, seconds: localElapsed), mode: .unreliable)
-            manager.send(.solveFinished(roundID: roundID, seconds: localElapsed))
-        }
-        scoreRoundIfNeeded()
+        manager.act(.finish, seconds: localElapsed)
     }
 
     private func startDisplayTimerIfNeeded() {
         guard displayTimer == nil else { return }
         let timer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { _ in
             if let localStartDate, isLocalRunning {
-                localElapsed = Date().timeIntervalSince(localStartDate)
-                sendLiveTimeIfNeeded()
+                localElapsed = EventAttemptClock.now() - localStartDate
             }
             if !isLocalRunning {
                 displayTimer?.invalidate()
@@ -443,113 +422,77 @@ struct NearbyBattleView: View {
         isLocalRunning = false
         isLocalPressing = false
         isTouchActive = false
-        lastLiveTimeSentAt = nil
     }
 
     private func startNewHostRound() {
-        guard isHost else { return }
-        let newRoundID = UUID().uuidString
-        roundID = newRoundID
-        scramble = generateScramble()
+        guard let key = nextRoundKey, !waitingForHostScramble, !isLocalRunning,
+              manager.room?.canAdvance == true else { return }
+        if manager.room?.round?.locked == false, !manager.lockRound() { return }
+        scrambleGenerationFailed = false
+        if let prepared = nextRound.consume(key: key) {
+            publishHostRound(scramble: prepared, key: key)
+        } else {
+            waitingForHostScramble = true
+            prepareNextHostRound()
+        }
+    }
+
+    private var nextRoundKey: NearbyRoundPreparation.Key? {
+        NearbyRoundPreparation.Key.forHost(isHost && manager.phase == .connected,
+            connection: manager.connectionID, priorRound: roundID, event: selectedEvent)
+    }
+
+    private func prepareNextHostRound() {
+        guard let key = nextRoundKey, let request = nextRound.begin(key: key) else { return }
+        nextRoundPermit?.cancel()
+        let work = TimerScrambleWorkPermit()
+        nextRoundPermit = work
+        let context = TimerScrambleGenerationContext(sessionID: key.connection, event: key.event,
+            multiBlindCount: 1, unavailableMessage: "")
+        TimerScrambleGenerator.generate(for: context, reason: "nearby-next-round", permit: work) { payload in
+            guard nextRoundPermit === work, nextRoundKey == key else { return }
+            nextRoundPermit = nil
+            guard nextRound.finish(request, scramble: payload.primaryScramble) else { return }
+            if payload.primaryScramble.isEmpty {
+                if waitingForHostScramble { scrambleGenerationFailed = true }
+                waitingForHostScramble = false
+            } else if waitingForHostScramble, let prepared = nextRound.consume(key: key) {
+                publishHostRound(scramble: prepared, key: key)
+            }
+        }
+    }
+
+    private func publishHostRound(scramble prepared: String, key: NearbyRoundPreparation.Key) {
+        guard nextRoundKey == key else { return }
+        guard manager.startRound(id: UUID().uuidString, event: key.event.rawValue, scramble: prepared) else { return }
+        invalidateNextRound()
         resetRoundTimes()
-        manager.send(.roundState(
-            roundID: newRoundID,
-            eventRawValue: selectedEvent.rawValue,
-            scramble: scramble,
-            hostScore: hostScore,
-            guestScore: guestScore
-        ))
+        prepareNextHostRound()
+    }
+
+    private func invalidateNextRound() {
+        nextRoundPermit?.cancel()
+        nextRoundPermit = nil
+        nextRound = NearbyRoundPreparation()
+        waitingForHostScramble = false
+        scrambleGenerationFailed = false
     }
 
     private func resetRoundState() {
-        roundID = nil
-        scramble = ""
-        hostScore = 0
-        guestScore = 0
+        invalidateNextRound()
         resetRoundTimes()
+    }
+
+    private func synchronizeConnection() {
+        guard manager.connectionID != activeConnectionID else { return }
+        activeConnectionID = manager.connectionID
+        resetRoundState()
     }
 
     private func resetRoundTimes() {
         invalidateTimer()
         localElapsed = 0
-        isLocalPressing = false
-        isRemotePressing = false
         localFinishedTime = nil
-        remoteLiveTime = nil
-        isRemoteRunning = false
-        remoteFinishedTime = nil
-        didScoreRound = false
-        lastLiveTimeSentAt = nil
-    }
-
-    private func handle(_ message: NearbyBattleMessage) {
-        switch message.type {
-        case .roundState:
-            guard let newRoundID = message.roundID,
-                  let newScramble = message.scramble
-            else { return }
-            roundID = newRoundID
-            scramble = newScramble
-            hostScore = message.hostScore ?? hostScore
-            guestScore = message.guestScore ?? guestScore
-            resetRoundTimes()
-        case .readyState:
-            guard message.roundID == roundID, remoteFinishedTime == nil else { return }
-            isRemotePressing = message.isReady ?? false
-        case .liveTime:
-            guard message.roundID == roundID, let seconds = message.seconds, remoteFinishedTime == nil else { return }
-            remoteLiveTime = seconds
-            isRemoteRunning = true
-            isRemotePressing = false
-        case .solveFinished:
-            guard message.roundID == roundID, let seconds = message.seconds else { return }
-            remoteFinishedTime = seconds
-            remoteLiveTime = seconds
-            isRemoteRunning = false
-            isRemotePressing = false
-            scoreRoundIfNeeded()
-        case .scoreUpdate:
-            guard message.roundID == roundID else { return }
-            hostScore = message.hostScore ?? hostScore
-            guestScore = message.guestScore ?? guestScore
-            didScoreRound = true
-        }
-    }
-
-    private func scoreRoundIfNeeded() {
-        guard isHost,
-              !didScoreRound,
-              let localFinishedTime,
-              let remoteFinishedTime,
-              let roundID
-        else { return }
-
-        if localFinishedTime < remoteFinishedTime {
-            hostScore += 1
-        } else if remoteFinishedTime < localFinishedTime {
-            guestScore += 1
-        }
-        didScoreRound = true
-        manager.send(.scoreUpdate(roundID: roundID, hostScore: hostScore, guestScore: guestScore))
-    }
-
-    private func sendLiveTimeIfNeeded(force: Bool = false) {
-        guard let roundID, manager.phase == .connected else { return }
-
-        let now = Date()
-        if !force,
-           let lastLiveTimeSentAt,
-           now.timeIntervalSince(lastLiveTimeSentAt) < 0.12 {
-            return
-        }
-
-        lastLiveTimeSentAt = now
-        manager.send(.liveTime(roundID: roundID, seconds: localElapsed), mode: .unreliable)
-    }
-
-    private func sendReadyState(isReady: Bool) {
-        guard let roundID, manager.phase == .connected else { return }
-        manager.send(.readyState(roundID: roundID, isReady: isReady), mode: .unreliable)
     }
 }
 
