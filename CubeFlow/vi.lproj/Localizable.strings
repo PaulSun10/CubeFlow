@@ -144,6 +144,7 @@
 "common.reset" = "Đặt lại";
 "common.delete" = "Xóa";
 "common.cancel" = "Hủy";
+"common.close" = "Đóng";
 "common.current" = "Hiện tại";
 "common.best" = "Tốt nhất";
 "common.not_available" = "N/A";
@@ -153,6 +154,9 @@
 "common.time_score" = "Thời gian";
 "common.date" = "Ngày";
 "common.scramble" = "Xáo trộn";
+"common.share" = "Chia sẻ";
+"share.diagram_only" = "Chỉ sơ đồ";
+"share.diagram_and_scramble" = "Sơ đồ và xáo trộn";
 "common.date_format" = "MMM d, yyyy 'at' h:mm a";
 "data.segment.time" = "Thời gian";
 "data.segment.average" = "Trung bình";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "Nhập thời gian";
 "timer.typing_save" = "Lưu";
 "timer.scramble_diagram" = "Sơ đồ xáo trộn";
+"scramble.viewer_title" = "Xáo trộn";
+"timer.next_scramble" = "Xáo trộn tiếp theo";
 "timer.scramble_unavailable" = "TNoodle không khả dụng";
 "inspection.speech.eight_seconds" = "8 giây";
 "inspection.speech.twelve_seconds" = "12 giây";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "Đáp án đúng: %@";
 "algs.trainer.next_question" = "Câu tiếp theo";
 "algs.trainer.no_questions_title" = "Chưa có câu hỏi trainer.";
-"algs.trainer.no_questions_body" = "Chúng tôi chưa tạo được bộ trainer từ phạm vi hiện tại.";
+"algs.trainer.no_questions_body" = "Không có câu hỏi luyện tập cho lựa chọn này.";
 "algs.trainer.skip" = "Bỏ qua";
 "algs.trainer.score_title" = "Điểm";
 "algs.trainer.session_time_title" = "Thời gian phiên";

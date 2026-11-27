@@ -6,10 +6,10 @@ struct TimerScrambleRefreshButton: View {
     let action: () -> Void
     @AppStorage("appLanguage") private var languageCode = "en"
     var body: some View {
+        let label = appLocalizedString("timer.next_scramble", languageCode: languageCode)
         Group {
             if #available(iOS 26.0, *) {
-                TimerNativeScrambleRefreshButton(action: action,
-                    label: appLocalizedString("timer.next_scramble", languageCode: languageCode)).fixedSize()
+                TimerNativeScrambleRefreshButton(action: action, label: label).fixedSize()
             } else {
                 Button(action: action) {
                     Image(systemName: "arrow.clockwise")
@@ -19,7 +19,7 @@ struct TimerScrambleRefreshButton: View {
                 }.buttonStyle(.plain)
             }
         }
-        .accessibilityLabel(Text("timer.next_scramble"))
+        .accessibilityLabel(Text(label))
         .accessibilityIdentifier("timer-next-scramble")
     }
 }

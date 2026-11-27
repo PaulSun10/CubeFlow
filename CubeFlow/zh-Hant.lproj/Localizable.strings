@@ -144,6 +144,8 @@
 "common.reset" = "重置";
 "common.delete" = "刪除";
 "common.cancel" = "取消";
+"common.close" = "關閉";
+"common.share" = "分享";
 "common.current" = "當前";
 "common.best" = "最佳";
 "common.not_available" = "暂无";
@@ -153,6 +155,8 @@
 "common.time_score" = "成绩";
 "common.date" = "日期";
 "common.scramble" = "打乱";
+"share.diagram_only" = "僅圖示";
+"share.diagram_and_scramble" = "圖示和打亂";
 "common.date_format" = "yyyy年M月d日 ahh:mm";
 "data.segment.time" = "成绩";
 "data.segment.average" = "平均";
@@ -481,6 +485,7 @@
 "timer.typing_placeholder" = "輸入時間";
 "timer.typing_save" = "保存";
 "timer.scramble_diagram" = "打乱圖示";
+"scramble.viewer_title" = "打亂";
 "timer.scramble_unavailable" = "TNoodle 不可用";
 "timer.next_scramble" = "下一條打亂";
 "inspection.speech.eight_seconds" = "八秒";
@@ -1058,8 +1063,8 @@
 "algs.trainer.incorrect" = "回答錯誤";
 "algs.trainer.correct_answer_format" = "正确答案：%@";
 "algs.trainer.next_question" = "下一題";
-"algs.trainer.no_questions_title" = "這里暂時還没有可用題目。";
-"algs.trainer.no_questions_body" = "當前范围下還没法生成训練題，我们後面會继续补上。";
+"algs.trainer.no_questions_title" = "目前沒有可用的題目。";
+"algs.trainer.no_questions_body" = "目前的選擇沒有可用的練習題。";
 "algs.trainer.skip" = "跳過";
 "algs.trainer.score_title" = "得分";
 "algs.trainer.session_time_title" = "本轮用時";
@@ -2085,7 +2090,7 @@
 "explore.rankings_body" = "依項目和地區探索 WCA 官方排名。";
 "explore.records_body" = "探索目前紀錄及其背後的精彩時刻。";
 "explore.highlights_body" = "了解魔方世界的人物、地點和比賽故事。";
-"explore.search_scope" = "搜尋探索頁面已載入的比賽。更多比賽請使用完整瀏覽器。";
+"explore.search_scope" = "搜尋探索頁面已載入的比賽。若要尋找更多比賽，請開啟比賽列表。";
 "explore.all_competitions" = "瀏覽全部比賽";
 "explore.no_results" = "探索中沒有相符的比賽。";
 "explore.search_prompt" = "比賽名稱或地點";

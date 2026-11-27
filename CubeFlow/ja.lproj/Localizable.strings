@@ -144,6 +144,7 @@
 "common.reset" = "リセット";
 "common.delete" = "削除";
 "common.cancel" = "キャンセル";
+"common.close" = "閉じる";
 "common.current" = "現在";
 "common.best" = "ベスト";
 "common.not_available" = "N/A";
@@ -153,6 +154,9 @@
 "common.time_score" = "タイム";
 "common.date" = "日付";
 "common.scramble" = "スクランブル";
+"common.share" = "共有";
+"share.diagram_only" = "図のみ";
+"share.diagram_and_scramble" = "図とスクランブル";
 "common.date_format" = "yyyy年M月d日 H:mm";
 "data.segment.time" = "タイム";
 "data.segment.average" = "平均";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "時間を入力してください";
 "timer.typing_save" = "保存";
 "timer.scramble_diagram" = "スクランブル図";
+"scramble.viewer_title" = "スクランブル";
+"timer.next_scramble" = "次のスクランブル";
 "timer.scramble_unavailable" = "TNoodle を利用できません";
 "inspection.speech.eight_seconds" = "8秒";
 "inspection.speech.twelve_seconds" = "12秒";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "正解: %@";
 "algs.trainer.next_question" = "次の問題";
 "algs.trainer.no_questions_title" = "まだトレーナー問題がありません。";
-"algs.trainer.no_questions_body" = "現在の範囲からトレーニングセットを生成できませんでした。";
+"algs.trainer.no_questions_body" = "この選択範囲には練習問題がありません。";
 "algs.trainer.skip" = "スキップ";
 "algs.trainer.score_title" = "スコア";
 "algs.trainer.session_time_title" = "セッション時間";

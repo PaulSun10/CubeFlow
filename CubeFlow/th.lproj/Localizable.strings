@@ -144,6 +144,7 @@
 "common.reset" = "รีเซ็ต";
 "common.delete" = "ลบ";
 "common.cancel" = "ยกเลิก";
+"common.close" = "ปิด";
 "common.current" = "ปัจจุบัน";
 "common.best" = "ดีที่สุด";
 "common.not_available" = "ไม่มี";
@@ -153,6 +154,9 @@
 "common.time_score" = "เวลา";
 "common.date" = "วันที่";
 "common.scramble" = "ช่วงชิง";
+"common.share" = "แบ่งปัน";
+"share.diagram_only" = "เฉพาะแผนภาพ";
+"share.diagram_and_scramble" = "แผนภาพและสแครมเบิล";
 "common.date_format" = "อืม ว yyyy 'ที่' h:mm";
 "data.segment.time" = "เวลา";
 "data.segment.average" = "เฉลี่ย";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "ป้อนเวลา";
 "timer.typing_save" = "บันทึก";
 "timer.scramble_diagram" = "แผนภาพแย่งชิง";
+"scramble.viewer_title" = "สแครมเบิล";
+"timer.next_scramble" = "สแครมเบิลถัดไป";
 "timer.scramble_unavailable" = "TNoodle ไม่พร้อมใช้งาน";
 "inspection.speech.eight_seconds" = "8 วินาที";
 "inspection.speech.twelve_seconds" = "12 วินาที";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "คำตอบที่ถูกต้อง: %@";
 "algs.trainer.next_question" = "คำถามต่อไป";
 "algs.trainer.no_questions_title" = "ยังไม่มีคำถามเกี่ยวกับเทรนเนอร์";
-"algs.trainer.no_questions_body" = "เรายังไม่สามารถสร้างชุดผู้ฝึกสอนจากขอบเขตปัจจุบันได้";
+"algs.trainer.no_questions_body" = "ไม่มีคำถามฝึกสำหรับรายการที่เลือกนี้";
 "algs.trainer.skip" = "ข้าม";
 "algs.trainer.score_title" = "คะแนน";
 "algs.trainer.session_time_title" = "เวลาเซสชัน";

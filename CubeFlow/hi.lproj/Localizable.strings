@@ -144,6 +144,7 @@
 "common.reset" = "रीसेट";
 "common.delete" = "हटाएँ";
 "common.cancel" = "रद्द करें";
+"common.close" = "बंद करें";
 "common.current" = "वर्तमान";
 "common.best" = "सर्वोत्तम";
 "common.not_available" = "एन/ए";
@@ -153,6 +154,9 @@
 "common.time_score" = "समय";
 "common.date" = "दिनांक";
 "common.scramble" = "हाथापाई";
+"common.share" = "साझा करें";
+"share.diagram_only" = "केवल आरेख";
+"share.diagram_and_scramble" = "आरेख और स्क्रैम्बल";
 "common.date_format" = "एमएमएम डी, ययय 'एट' एच:एमएम ए";
 "data.segment.time" = "समय";
 "data.segment.average" = "औसत";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "समय दर्ज करें";
 "timer.typing_save" = "सहेजें";
 "timer.scramble_diagram" = "हाथापाई आरेख";
+"scramble.viewer_title" = "स्क्रैम्बल";
+"timer.next_scramble" = "अगला स्क्रैम्बल";
 "timer.scramble_unavailable" = "टीनूडल अनुपलब्ध";
 "inspection.speech.eight_seconds" = "8 सेकंड";
 "inspection.speech.twelve_seconds" = "12 सेकंड";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "सही उत्तर: %@";
 "algs.trainer.next_question" = "अगला प्रश्न";
 "algs.trainer.no_questions_title" = "अभी तक कोई प्रशिक्षक प्रश्न नहीं है।";
-"algs.trainer.no_questions_body" = "हम अभी तक मौजूदा दायरे से एक ट्रेनर सेट तैयार नहीं कर सके।";
+"algs.trainer.no_questions_body" = "इस चयन के लिए अभ्यास के प्रश्न उपलब्ध नहीं हैं।";
 "algs.trainer.skip" = "छोड़ें";
 "algs.trainer.score_title" = "स्कोर";
 "algs.trainer.session_time_title" = "सत्र का समय";

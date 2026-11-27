@@ -144,6 +144,7 @@
 "common.reset" = "Ripristina";
 "common.delete" = "Elimina";
 "common.cancel" = "Annulla";
+"common.close" = "Chiudi";
 "common.current" = "Attuale";
 "common.best" = "Migliore";
 "common.not_available" = "N/A";
@@ -153,6 +154,9 @@
 "common.time_score" = "Tempo";
 "common.date" = "Data";
 "common.scramble" = "Mescola";
+"common.share" = "Condividi";
+"share.diagram_only" = "Solo diagramma";
+"share.diagram_and_scramble" = "Diagramma e scramble";
 "common.date_format" = "d MMM yyyy 'alle' HH:mm";
 "data.segment.time" = "Tempo";
 "data.segment.average" = "Media";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "Inserisci tempo";
 "timer.typing_save" = "Salva";
 "timer.scramble_diagram" = "Diagramma scramble";
+"scramble.viewer_title" = "Scramble";
+"timer.next_scramble" = "Scramble successivo";
 "timer.scramble_unavailable" = "TNoodle non disponibile";
 "inspection.speech.eight_seconds" = "8 secondi";
 "inspection.speech.twelve_seconds" = "12 secondi";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "Risposta corretta: %@";
 "algs.trainer.next_question" = "Prossima domanda";
 "algs.trainer.no_questions_title" = "Ancora nessuna domanda di training.";
-"algs.trainer.no_questions_body" = "Non siamo ancora riusciti a generare un set di training da questo ambito.";
+"algs.trainer.no_questions_body" = "Non ci sono domande di allenamento per questa selezione.";
 "algs.trainer.skip" = "Salta";
 "algs.trainer.score_title" = "Punteggio";
 "algs.trainer.session_time_title" = "Tempo sessione";

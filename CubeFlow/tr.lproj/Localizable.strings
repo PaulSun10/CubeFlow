@@ -144,6 +144,7 @@
 "common.reset" = "Sıfırla";
 "common.delete" = "Sil";
 "common.cancel" = "İptal";
+"common.close" = "Kapat";
 "common.current" = "Geçerli";
 "common.best" = "En İyi";
 "common.not_available" = "N/A";
@@ -153,6 +154,9 @@
 "common.time_score" = "Zaman";
 "common.date" = "Tarih";
 "common.scramble" = "Karıştırma";
+"common.share" = "Paylaş";
+"share.diagram_only" = "Yalnızca Diyagram";
+"share.diagram_and_scramble" = "Diyagram ve Karıştırma";
 "common.date_format" = "MMM d, yyyy 'at' h:mm a";
 "data.segment.time" = "Zaman";
 "data.segment.average" = "Ortalama";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "Zaman gir";
 "timer.typing_save" = "Kaydet";
 "timer.scramble_diagram" = "Karıştırma Diyagramı";
+"scramble.viewer_title" = "Karıştırma";
+"timer.next_scramble" = "Sonraki Karıştırma";
 "timer.scramble_unavailable" = "TNoodle kullanılamıyor";
 "inspection.speech.eight_seconds" = "8 saniye";
 "inspection.speech.twelve_seconds" = "12 saniye";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "Doğru cevap: %@";
 "algs.trainer.next_question" = "Sonraki Soru";
 "algs.trainer.no_questions_title" = "Henüz trainer sorusu yok.";
-"algs.trainer.no_questions_body" = "Geçerli kapsamdan henüz trainer seti oluşturamadık.";
+"algs.trainer.no_questions_body" = "Bu seçim için alıştırma sorusu yok.";
 "algs.trainer.skip" = "Atla";
 "algs.trainer.score_title" = "Skor";
 "algs.trainer.session_time_title" = "Oturum Süresi";

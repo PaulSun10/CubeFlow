@@ -314,10 +314,10 @@ private struct ScrambleDiagramActionsModifier: ViewModifier {
                     Label("Share…", systemImage: "square.and.arrow.up")
                 }
             }
-            .confirmationDialog("Share", isPresented: $showingShareChoice) {
-                Button("Diagram Only") { share(.diagramOnly) }
-                Button("Diagram + Scramble") { share(.withScramble) }
-                Button("Cancel", role: .cancel) { }
+            .confirmationDialog("common.share", isPresented: $showingShareChoice) {
+                Button("share.diagram_only") { share(.diagramOnly) }
+                Button("share.diagram_and_scramble") { share(.withScramble) }
+                Button("common.cancel", role: .cancel) { }
             }
             .sheet(item: $sharedImage) { item in
                 SystemShareSheet(items: [item.image])
@@ -473,7 +473,7 @@ private struct ScrambleDiagramViewer: View {
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
         .compatibleSoftScrollEdgeEffect()
-        .navigationTitle("Scramble")
+        .navigationTitle("scramble.viewer_title")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -482,7 +482,7 @@ private struct ScrambleDiagramViewer: View {
                 } label: {
                     Image(systemName: "xmark")
                 }
-                .accessibilityLabel("Close")
+                .accessibilityLabel(Text("common.close"))
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -491,13 +491,13 @@ private struct ScrambleDiagramViewer: View {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .disabled(image == nil)
-                .accessibilityLabel("Share")
+                .accessibilityLabel(Text("common.share"))
             }
         }
-        .confirmationDialog("Share", isPresented: $showingShareChoice) {
-            Button("Diagram Only") { share(.diagramOnly) }
-            Button("Diagram + Scramble") { share(.withScramble) }
-            Button("Cancel", role: .cancel) { }
+        .confirmationDialog("common.share", isPresented: $showingShareChoice) {
+            Button("share.diagram_only") { share(.diagramOnly) }
+            Button("share.diagram_and_scramble") { share(.withScramble) }
+            Button("common.cancel", role: .cancel) { }
         }
         .sheet(item: $sharedImage) { item in
             SystemShareSheet(items: [item.image])

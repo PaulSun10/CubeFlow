@@ -144,6 +144,7 @@
 "common.reset" = "Atur Ulang";
 "common.delete" = "Hapus";
 "common.cancel" = "Batal";
+"common.close" = "Tutup";
 "common.current" = "Saat Ini";
 "common.best" = "Terbaik";
 "common.not_available" = "N/A";
@@ -153,6 +154,9 @@
 "common.time_score" = "Waktu";
 "common.date" = "Tanggal";
 "common.scramble" = "Acakan";
+"common.share" = "Bagikan";
+"share.diagram_only" = "Diagram Saja";
+"share.diagram_and_scramble" = "Diagram dan Acakan";
 "common.date_format" = "MMM d, yyyy 'at' h:mm a";
 "data.segment.time" = "Waktu";
 "data.segment.average" = "Rata-rata";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "Masukkan waktu";
 "timer.typing_save" = "Simpan";
 "timer.scramble_diagram" = "Diagram Acakan";
+"scramble.viewer_title" = "Acakan";
+"timer.next_scramble" = "Acakan Berikutnya";
 "timer.scramble_unavailable" = "TNoodle tidak tersedia";
 "inspection.speech.eight_seconds" = "8 detik";
 "inspection.speech.twelve_seconds" = "12 detik";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "Jawaban benar: %@";
 "algs.trainer.next_question" = "Pertanyaan Berikutnya";
 "algs.trainer.no_questions_title" = "Belum ada pertanyaan trainer.";
-"algs.trainer.no_questions_body" = "Kami belum dapat membuat set trainer dari scope saat ini.";
+"algs.trainer.no_questions_body" = "Tidak ada soal latihan untuk pilihan ini.";
 "algs.trainer.skip" = "Lewati";
 "algs.trainer.score_title" = "Skor";
 "algs.trainer.session_time_title" = "Waktu Sesi";

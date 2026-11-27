@@ -144,6 +144,7 @@
 "common.reset" = "초기화";
 "common.delete" = "삭제";
 "common.cancel" = "취소";
+"common.close" = "닫기";
 "common.current" = "현재";
 "common.best" = "최고";
 "common.not_available" = "N/A";
@@ -153,6 +154,9 @@
 "common.time_score" = "기록";
 "common.date" = "날짜";
 "common.scramble" = "스크램블";
+"common.share" = "공유";
+"share.diagram_only" = "다이어그램만";
+"share.diagram_and_scramble" = "다이어그램 및 스크램블";
 "common.date_format" = "MMM d, yyyy 'at' h:mm a";
 "data.segment.time" = "기록";
 "data.segment.average" = "평균";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "시간을 입력하세요";
 "timer.typing_save" = "저장";
 "timer.scramble_diagram" = "스크램블 그림";
+"scramble.viewer_title" = "스크램블";
+"timer.next_scramble" = "다음 스크램블";
 "timer.scramble_unavailable" = "TNoodle 사용 불가";
 "inspection.speech.eight_seconds" = "8초";
 "inspection.speech.twelve_seconds" = "12초";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "정답: %@";
 "algs.trainer.next_question" = "다음 문제";
 "algs.trainer.no_questions_title" = "아직 트레이너 문제가 없습니다.";
-"algs.trainer.no_questions_body" = "현재 범위에서 트레이닝 세트를 만들 수 없습니다.";
+"algs.trainer.no_questions_body" = "이 선택 항목에 사용할 수 있는 연습 문제가 없습니다.";
 "algs.trainer.skip" = "건너뛰기";
 "algs.trainer.score_title" = "점수";
 "algs.trainer.session_time_title" = "세션 시간";

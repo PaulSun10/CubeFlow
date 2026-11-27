@@ -144,6 +144,7 @@
 "common.reset" = "إعادة تعيين";
 "common.delete" = "حذف";
 "common.cancel" = "إلغاء";
+"common.close" = "إغلاق";
 "common.current" = "الحالي";
 "common.best" = "الأفضل";
 "common.not_available" = "غير متاح";
@@ -153,6 +154,9 @@
 "common.time_score" = "الوقت";
 "common.date" = "التاريخ";
 "common.scramble" = "خلطة";
+"common.share" = "شارك";
+"share.diagram_only" = "المخطط فقط";
+"share.diagram_and_scramble" = "المخطط وتسلسل الخلط";
 "common.date_format" = "MMM d، yyyy 'at' h:mm a";
 "data.segment.time" = "الوقت";
 "data.segment.average" = "متوسط";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "أدخل الوقت";
 "timer.typing_save" = "حفظ";
 "timer.scramble_diagram" = "مخطط التدافع";
+"scramble.viewer_title" = "تسلسل الخلط";
+"timer.next_scramble" = "تسلسل الخلط التالي";
 "timer.scramble_unavailable" = "TNoodle غير متوفر";
 "inspection.speech.eight_seconds" = "8 ثواني";
 "inspection.speech.twelve_seconds" = "12 ثانية";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "الإجابة الصحيحة: %@";
 "algs.trainer.next_question" = "السؤال التالي";
 "algs.trainer.no_questions_title" = "لا توجد أسئلة للمدرب حتى الآن.";
-"algs.trainer.no_questions_body" = "لم نتمكن من إنشاء مجموعة مدرب من النطاق الحالي حتى الآن.";
+"algs.trainer.no_questions_body" = "لا تتوفر أسئلة تدريب لهذا الاختيار.";
 "algs.trainer.skip" = "تخطي";
 "algs.trainer.score_title" = "النتيجة";
 "algs.trainer.session_time_title" = "وقت الجلسة";

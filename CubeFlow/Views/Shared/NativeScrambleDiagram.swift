@@ -104,7 +104,9 @@ nonisolated final class NativeScrambleDiagram: @unchecked Sendable, Equatable {
                     guard let value = read(), let c = UniChar(exactly: value), (65...90).contains(c) else { return nil }
                     chars.append(c)
                 }
-                let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, size, nil)
+                // Enlarge the FTO glyphs only; retain the recorded anchors and outline width.
+                guard let system = CTFontCreateUIFontForLanguage(.system, size * (13.0 / 12.0), nil) else { return nil }
+                let font = CTFontCreateCopyWithSymbolicTraits(system, 0, nil, .boldTrait, .boldTrait) ?? system
                 var glyphs = Array(repeating: CGGlyph(0), count: count)
                 guard CTFontGetGlyphsForCharacters(font, &chars, &glyphs, count) else { return nil }
                 var advances = Array(repeating: CGSize.zero, count: count)

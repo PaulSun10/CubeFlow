@@ -144,6 +144,8 @@
 "common.reset" = "Reset";
 "common.delete" = "Delete";
 "common.cancel" = "Cancel";
+"common.close" = "Close";
+"common.share" = "Share";
 "common.current" = "Current";
 "common.best" = "Best";
 "common.not_available" = "N/A";
@@ -153,6 +155,8 @@
 "common.time_score" = "Time";
 "common.date" = "Date";
 "common.scramble" = "Scramble";
+"share.diagram_only" = "Diagram Only";
+"share.diagram_and_scramble" = "Diagram and Scramble";
 "common.date_format" = "MMM d, yyyy 'at' h:mm a";
 "data.segment.time" = "Time";
 "data.segment.average" = "Average";
@@ -202,7 +206,7 @@
 "data.search.title" = "Search Solves";
 "data.search.placeholder" = "Search time, comment, scramble, date, result, or event";
 "data.search.no_results" = "No Results";
-"data.search.no_results.description" = "Try a different time, comment, scramble, date, result, or event.";
+"data.search.no_results.description" = "Try searching for another time, comment, scramble, date, result, or event.";
 "solve.comment" = "Comment";
 "solve.comment.placeholder" = "Add a comment";
 "timer.solve_result.title" = "Solve Result";
@@ -481,6 +485,7 @@
 "timer.typing_placeholder" = "Enter time";
 "timer.typing_save" = "Save";
 "timer.scramble_diagram" = "Scramble Diagram";
+"scramble.viewer_title" = "Scramble";
 "timer.scramble_unavailable" = "TNoodle unavailable";
 "timer.next_scramble" = "Next Scramble";
 "inspection.speech.eight_seconds" = "8 seconds";
@@ -1059,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "Correct answer: %@";
 "algs.trainer.next_question" = "Next Question";
 "algs.trainer.no_questions_title" = "No trainer questions yet.";
-"algs.trainer.no_questions_body" = "We couldn't generate a trainer set from the current scope yet.";
+"algs.trainer.no_questions_body" = "No practice questions are available for this selection.";
 "algs.trainer.skip" = "Skip";
 "algs.trainer.score_title" = "Score";
 "algs.trainer.session_time_title" = "Session Time";
@@ -1767,7 +1772,7 @@
 "settings.cache_clear_all_detail" = "Remove every cache CubeFlow can recreate later.";
 "settings.cache_clear_all_footer" = "This does not remove solves, sessions, custom settings, imports, or WCA account sign-in.";
 "settings.cache_session_only" = "Session only";
-"settings.cache_clear_confirm_title" = "Clear cache?";
+"settings.cache_clear_confirm_title" = "Clear Cache?";
 "settings.cache_clear_confirm_message" = "This cached data can be downloaded again. Your solves, sessions, settings, and account will not be deleted.";
 "settings.cache_clear_button" = "Clear Cache";
 "settings.cache_cleared_message" = "Cache cleared.";
@@ -2124,7 +2129,7 @@
 "explore.rankings_body" = "Explore official WCA rankings by event and region.";
 "explore.records_body" = "Discover current records and the moments behind them.";
 "explore.highlights_body" = "Stories about the people, places, and competitions of cubing.";
-"explore.search_scope" = "Search competitions currently loaded in Explore. Use the full browser for more competitions.";
+"explore.search_scope" = "Search competitions already loaded in Explore. Open the competition browser to find more.";
 "explore.all_competitions" = "Browse All Competitions";
 "explore.no_results" = "No matching competitions in Explore.";
 "explore.search_prompt" = "Competition name or place";

@@ -144,6 +144,7 @@
 "common.reset" = "Сбросить";
 "common.delete" = "Удалить";
 "common.cancel" = "Отмена";
+"common.close" = "Закрыть";
 "common.current" = "Текущий";
 "common.best" = "Лучший";
 "common.not_available" = "Н/Д";
@@ -153,6 +154,9 @@
 "common.time_score" = "Время";
 "common.date" = "Дата";
 "common.scramble" = "Схватка";
+"common.share" = "Поделиться";
+"share.diagram_only" = "Только схема";
+"share.diagram_and_scramble" = "Схема и скрамбл";
 "common.date_format" = "МММ д, гггг 'в' ч:мм а";
 "data.segment.time" = "Время";
 "data.segment.average" = "Средний";
@@ -481,6 +485,8 @@
 "timer.typing_placeholder" = "Введите время";
 "timer.typing_save" = "Сохранить";
 "timer.scramble_diagram" = "Схема скремблирования";
+"scramble.viewer_title" = "Скрамбл";
+"timer.next_scramble" = "Следующий скрамбл";
 "timer.scramble_unavailable" = "TNoodle недоступен";
 "inspection.speech.eight_seconds" = "8 секунд";
 "inspection.speech.twelve_seconds" = "12 секунд";
@@ -1058,7 +1064,7 @@
 "algs.trainer.correct_answer_format" = "Правильный ответ: %@";
 "algs.trainer.next_question" = "Следующий вопрос";
 "algs.trainer.no_questions_title" = "Вопросов к тренеру пока нет.";
-"algs.trainer.no_questions_body" = "Нам пока не удалось создать набор тренеров из текущей области действия.";
+"algs.trainer.no_questions_body" = "Для этой выборки нет тренировочных вопросов.";
 "algs.trainer.skip" = "Пропустить";
 "algs.trainer.score_title" = "Оценка";
 "algs.trainer.session_time_title" = "Время сеанса";
