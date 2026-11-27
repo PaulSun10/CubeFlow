@@ -1,5 +1,10 @@
 # Licensing Migration and Public-Push Gate
 
+**Rust engine follow-up:** the legacy TNoodle Native / Graal runtime is no
+longer bundled by the current app build. Its source and privacy gaps below
+apply to older binaries. See [current Rust provenance](../THIRD_PARTY_NOTICES.md)
+and [build instructions](rust-scramble-engine.md). Other release gates remain.
+
 Review date: 2026-10-23. Starting feature tip:
 `9b751f67feecb92237b94c13fc4a9044290f148c`. Remote `origin/main`, checked with
 `git ls-remote`, remains `c551de97919551e2ef1051a2ba45adbef16f1836`.

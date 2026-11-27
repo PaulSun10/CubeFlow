@@ -1,6 +1,6 @@
 # CubeFlow
 
-CubeFlow is a speedcubing companion app built with SwiftUI and SwiftData.
+CubeFlow is a speedcubing companion app built with SwiftUI and Core Data.
 It combines a competition-style timer, training resources, analytics, and WCA-connected tools in one iOS app.
 
 ## License and Third-Party Materials
@@ -18,10 +18,12 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Previously distributed
 MIT-licensed versions retain their existing grants; the original notice is
 preserved in [LICENSES/CubeFlow-MIT-historical.txt](LICENSES/CubeFlow-MIT-historical.txt).
 
-The embedded TNoodle native runtime's source inventory and delivery limitations
-are documented in [docs/TNOODLE-SOURCE.md](docs/TNOODLE-SOURCE.md). This migration
-does **not** by itself clear binary or resource redistribution. Outstanding public
-distribution gates are recorded in [docs/licensing-release-gate.md](docs/licensing-release-gate.md).
+The app uses the unmodified Rust TNoodle port for scramble generation. See the
+[Rust build instructions](docs/rust-scramble-engine.md) and
+[third-party source and notices](THIRD_PARTY_NOTICES.md). The older Java/Graal
+inventory remains [historical](docs/TNOODLE-SOURCE.md). Neither engine
+migration clears unrelated distribution gates; see the
+[licensing release gate](docs/licensing-release-gate.md).
 
 ## What CubeFlow Does
 
@@ -31,15 +33,17 @@ The app is organized into five primary tabs:
 - Timer
 - Data
 - Algs
-- Competitions
+- Explore
 - Settings
+
+Competitions is a dedicated destination within Explore.
 
 ## Core Features
 
 ### 1) Timer and Solve Capture
 
 - Full-screen solving flow designed for speedcubing sessions.
-- Scramble generation for 3x3 workflows with native bridge integration and fallback logic.
+- Native Rust scramble generation for standard events and FTO, with the separate Swift Fast 4x4 practice variant.
 - Support for WCA inspection configuration.
 - Configurable timer behavior and update precision.
 - Optional typed/manual time entry in addition to timer input.
@@ -50,7 +54,7 @@ The app is organized into five primary tabs:
 - Create and manage multiple solving sessions.
 - Save solves with timestamps, scramble data, and result metadata.
 - Switch active session context and keep training data separated by purpose.
-- Persist local data using SwiftData models (`Session`, `Solve`).
+- Persist local sessions and solves using Core Data (`Session`, `Solve`).
 
 ### 3) Performance Analytics (Data Tab)
 
@@ -74,7 +78,7 @@ The app is organized into five primary tabs:
 
 ### 6) Personalization and UI Customization
 
-- Language selection (currently includes English and Simplified Chinese paths).
+- System Default language selection and explicit in-app language overrides.
 - Timer typography controls:
   - Font size
   - Font design
@@ -85,15 +89,15 @@ The app is organized into five primary tabs:
 
 ### 7) Device and Integration Features
 
-- Bluetooth timer integration via GAN timer manager.
+- Bluetooth integration for compatible smart timers and Smart Cubes.
 - Native bridge components for scramble/solver integrations.
 - Import/export foundations for backup and data transfer workflows.
 
 ## Technical Highlights
 
 - SwiftUI app architecture with platform-aware entry points.
-- SwiftData persistence container configured for local storage.
-- Objective-C/Objective-C++ bridge interop for native cube-solving libraries.
+- Core Data persistence container configured for local storage.
+- C bridge for Rust scramble generation and Objective-C++ interop for Smart Cube Guidance.
 - Extensive bundled resources for algorithms, icons, and imagery.
 - Settings-driven behavior controlled through `@AppStorage`.
 

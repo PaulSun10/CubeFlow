@@ -2,13 +2,19 @@
 
 This is CubeFlow's durable product and engineering planning reference, reconciled against the current local worktree on 2026-10-05. Historical hardware evidence is retained below. Preserve implemented behavior; revisit priorities after each release. Documentation is not authorization to implement or deploy.
 
-**2026-11-13 status:** See the [development closeout after 0.15.0](docs/development-closeout-nov13.md) for the latest implementation and physical acceptance. Inspection Exit (including the final circular control), Smart Cube inspection re-entry, and Data/Sessions UI fixes are accepted. Competition Filter rapid reopen and WeiPo 2x2 physical verification are intentionally deferred. Older investigation and acceptance notes below are historical where superseded by that closeout.
+**Current acceptance:** The owner has accepted WCA OAuth, the implemented Smart Cube work, the Rust scramble migration, native scramble diagrams, the FMC workspace, and the B3 native Notes controls. This does not mark future Smart Cube analytics complete, remove diagram fallbacks, or clear Rust distribution obligations. Nearby Battle multiplayer physical acceptance is pending the planned competition test. MBLD development is deferred until the final development iteration.
 
-**v0.16.1 closeout:** WCA Broker presents sign-in when safe recovery is exhausted and retries recoverable operations without changing the Broker contract. The reported physical WCA failure could not be reproduced or verified. Shared-scramble Battle received physical testing; its final presentation limits waiting feedback to a ready Smart Cube or an explicitly blocked manual submission. See the [WCA and Battle closeout](docs/wca-recovery-battle-nov16.md) for verification boundaries.
+**Historical closeouts:** The [November development closeout](docs/development-closeout-nov13.md) records Inspection Exit, Smart Cube inspection re-entry, Data/Sessions, and earlier verification boundaries. Competition Filter rapid reopen remains deferred. The [WCA and Battle closeout](docs/wca-recovery-battle-nov16.md) records the earlier WCA recovery investigation and accepted local shared-scramble behavior, not the pending Nearby Battle multiplayer test.
 
 **Timer and Battle:** [Keep Screen Awake](docs/keep-screen-awake.md) is implemented in Settings and defaults to on. It applies only while an eligible iPhone scene is active. Physical auto-lock acceptance is pending.
 
 **Language:** [System Default](docs/system-language.md) uses the native app language when there is no saved in-app override. Existing explicit choices are preserved. Physical iOS language-setting acceptance is pending.
+
+**Scramble engine:** The [Rust migration](docs/rust-scramble-engine.md) replaces Java/Graal and JavaScript FTO generation with unmodified tnoodle-rs 0.1.1. Swift Fast 4x4, historical diagrams and C++ Smart Cube Guidance remain separate. Acceptance of the migration does not verify every older runtime or clear release compliance.
+
+**Post-Rust Timer pipeline:** [Mounted simulator results](docs/post-rust-scramble-pipeline-optimization.md) record the initial native diagram and Timer changes. The Cards surface stays mounted while loading, the Statistics Card opens Data, and supported solve/statistics detail screens copy plain text. Histogram Copy was removed in follow-up polish. Native drawings use the existing notation interpreter and retain applicable fallbacks.
+
+**FTO label polish:** Native FTO labels use Apple's system font with a modest size increase. The same-size Light and Dark simulator comparisons preserve all eight labels, geometry, and sticker colors. Physical visual acceptance of this typography change is pending.
 
 ## Product Boundaries And Planning Status
 
@@ -107,7 +113,9 @@ Keep customization strong but Automatic/default behavior useful without configur
 **Why it matters:** Previous hangs were reduced substantially, but sustained High Energy Impact still affects battery life and confidence during competitions.
 
 - Post-v0.16.1: reduced chart history computation, repeated Algs progress decoding, 2×2 guidance checkpoint work, and WCA profile HTML parsing. See the [benchmarks and closeout](docs/post-0161-performance.md) for scope and verification.
-- Measure large multi-session SQLite workloads, first scramble readiness, and real-device rendering/idle energy before changing persistence or background scheduling.
+- 2026-11-18: grouped SQLite session counts measured 3106.14 → 33.76 ms median for 256 sessions / 161,000 solves; FTO allocation-only search change measured 417.20 → 379.18 ms P95 across 200 simulator states. Obsolete Timer responses no longer start diagram rendering; schedule labels reuse a formatter per build. Full app regression passed (940 XCTest + 363 Swift Testing; 8 skips), unsigned generic Debug build passed, and mounted 100k SQLite workflows passed separately. See the [whole-app evidence](docs/whole-app-performance-nov18.md) and [FTO investigation](docs/fto-tail-latency-nov18.md). Physical FTO waits of 10 seconds or longer remain unresolved; large-session insertion/fault registration and real-device energy still need profiling.
+- [Targeted November 18 follow-up](docs/targeted-performance-followup-nov18.md): align solo/local Battle live presentation with display frames while keeping stop timing independent of rendering. Root Settings no longer observes solves for its nested preview; Recognition Trainer elapsed updates no longer invalidate its parent. SQLite inverse assignment was confirmed to register existing solves as faults, not realize them; no write-path change. Both further FTO solver candidates were rejected on measured trade-offs. Startup and Glass evidence are recorded without claiming a physical fix.
+- Extend large SQLite measurements to mounted history/selection/backup workflows; measure first scramble readiness and real-device rendering/idle energy before further persistence or background scheduling changes.
 - Re-profile tab switching and idle behavior on device.
 - Eliminate remaining repeated main-thread view recomputation.
 - Confirm no Core Data context is retained or disposed from the wrong executor.
@@ -115,6 +123,8 @@ Keep customization strong but Automatic/default behavior useful without configur
 - Known cold-launch debt: initial scramble plus diagram can take roughly three seconds to become ready. Profile later; do not mask it by compromising timing correctness.
 
 ### Settings And Appearance Discoverability
+
+**2026-11-17 maintenance:** The [current Settings inventory](docs/settings-information-architecture-audit.md) maps navigation, preferences, and editor reuse. Settings Search, the redesign, and the Interactive Appearance Editor are not implemented. Use the [bounded test policy](docs/test-infrastructure-stabilization.md) for follow-up work; the repeating launch screenshot template was retired and known acceptance gaps remain tracked there.
 
 **Direction, not finalized information architecture:** Review category hierarchy, grouping and ordering so important customization is easier to find. Improve setting descriptions and previews. Consider searching both setting names and descriptions. Keep native iOS presentation and interaction.
 

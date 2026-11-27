@@ -9,9 +9,33 @@ Paths below are relative to this repository. Bundled notice texts are in
 `CubeFlow/Resources/ThirdPartyNotices/`. Existing notice texts and vendor source
 headers have been preserved. Source archives retain their upstream notices.
 
-## TNoodle-lib Native
+## tnoodle-rs (Current Scramble Generator)
 
-- **Component:** existing `Vendor/TNoodleLibNative.xcframework/ios-arm64/lib-scrambles.dylib`.
+- **Source:** original crates.io `tnoodle-rs` 0.1.1, revision
+  [373e868f802e0f095bea9353282d9fdca5d1883d](https://github.com/enekocm7/cube-tui/tree/373e868f802e0f095bea9353282d9fdca5d1883d/crates/tnoodle-rs).
+  The exact archive is in [ThirdPartySources/tnoodle-rs](ThirdPartySources/tnoodle-rs),
+  SHA-256 `0ad204ebedffb11f2583744c2cfc9492aea03fb2cc7b7963f5ed03711461d815`.
+- **License:** GPL-3.0-or-later. The GPL text from the published source revision
+  is supplied alongside the crate and in the app notices. The crate is not
+  modified; CubeFlow's C ABI, Xcode script and Swift adapters are GPL-3.0-only.
+  Port and inherited Java solver authors retain their original notices.
+- **Java lineage:** [WCA TNoodle-lib](https://github.com/thewca/tnoodle-lib).
+  The prior native archive used the 0.18.1 module family listed below. That
+  source is retained for older releases and is not a current build input.
+- **Locked dependencies:** see `RustScrambler/Cargo.lock`. MIT terms are used
+  where the Apple dependencies offer MIT or Apache-2.0; libm carries its own
+  included notices, and unicode-ident also carries Unicode-3.0. Bundled
+  notices are `RustScrambler-dependencies.txt`. The crate publication omits
+  upstream differential fixtures; use the pinned source revision for those.
+- **Corresponding Source:** supply the exact app source revision together with
+  the checked-in bridge, Xcode script, lockfile, and exact dependency sources.
+  The [build guide](docs/rust-scramble-engine.md#provenance-and-distribution)
+  shows how to prepare and verify an offline source snapshot. A local snapshot
+  is not a published source offer.
+
+## TNoodle-lib Native (Historical)
+
+- **Component:** prior revisions shipped `Vendor/TNoodleLibNative.xcframework/ios-arm64/lib-scrambles.dylib`; absent in the Rust build.
 - **Source:** [CubeLabsNZ native fork](https://github.com/CubeLabsNZ/tnoodle-lib-native-v1/tree/e50c528feb8220b99eb66575a748e88391300f1f),
   release `v1.0`, revision `e50c528feb8220b99eb66575a748e88391300f1f`.
   This is the native fork of [WCA TNoodle-lib](https://github.com/thewca/tnoodle-lib),
@@ -36,7 +60,7 @@ headers have been preserved. Source archives retain their upstream notices.
   hashes, native-image flags, dependencies and remaining gaps:
   [TNOODLE-SOURCE.md](docs/TNOODLE-SOURCE.md).
 
-## GraalVM, SubstrateVM and OpenJDK Runtime Portions
+## GraalVM, SubstrateVM and OpenJDK Runtime Portions (Historical)
 
 - **Evidence:** native metadata identifies GraalVM `22.1.0.1 Java 17 CE`, Java
   `17.0.3`, `IOS_AARCH64`. The matching Gluon source tag resolves to
@@ -45,7 +69,8 @@ headers have been preserved. Source archives retain their upstream notices.
   Classpath Exception. Individual files identify Oracle and/or affiliates and
   other contributors; retain their own years and notices, rather than assigning
   one blanket copyright to all runtime material.
-- **Local text:** `Graal-SubstrateVM-GPL-2-Classpath.txt` (existing text retained).
+- **Historical local text:** `Graal-SubstrateVM-GPL-2-Classpath.txt` in the
+  pre-migration app; upstream notices remain in the recorded source archives.
 - **Recovered source:** complete Gluon Graal archive at the pinned revision is
   included in `ThirdPartySources/TNoodle/`, with its original SubstrateVM/SDK
   licenses and `THIRD_PARTY_LICENSE.txt`. All 13,591 source blobs matched the
@@ -60,7 +85,7 @@ headers have been preserved. Source archives retain their upstream notices.
 
 - Same pinned [Gluon source family](https://github.com/gluonhq/graal/tree/08e1c57bc6b6de932b0faed2f49b21a1a54a39fe/sdk),
   UPL 1.0; preserve Oracle/affiliate and other source-file notices.
-- Local text: `Graal-SDK-UPL-1.0.txt`. No separate CubeFlow SDK modifications.
+- Historical local text: `Graal-SDK-UPL-1.0.txt`. No separate CubeFlow SDK modifications.
 - Applicability to every linked runtime file still requires the exact SDK
   inventory; UPL is not substituted for GPLv2+Classpath files.
 
@@ -154,16 +179,16 @@ member hashes, version limits and verification commands are in
   references, not copied curated speed algorithms. Permitted non-parity setups
   do not license the separate historical parity seed.
 
-## Chen Shuang Standalone FTO Engine
+## Chen Shuang Standalone FTO Sticker Replay
 
 - **Source:** [MIT FTO gist](https://gist.github.com/cs0x7f/1579492aa43c794d529057386c489702/30ef16c7db1d2758fe359786ee140a0f321b94e9),
   revision `30ef16c7db1d2758fe359786ee140a0f321b94e9`.
 - **License:** MIT; Copyright (c) 2024 Chen Shuang.
-- **Text/source:** inline in `CubeFlow/Resources/DrawScramble/fto_engine.js` and
+- **Text/source:** inline in `CubeFlow/Resources/DrawScramble/fto_state.js` and
   `Chen-Shuang-FTO-MIT.txt`.
-- **Local changes:** CommonJS/notation adapters after the retained core source;
-  independent CubeFlow FTO diagram adapter. This standalone permission is not
-  derived from csTimer's parent GPL license.
+- **Local changes:** reduced to historical sticker permutations and notation
+  replay for CubeFlow's diagram adapter; no old solver or generator ships.
+  This standalone permission is not derived from csTimer's parent GPL license.
 
 ## Cubing Icons Font
 

@@ -1,5 +1,10 @@
 # TNoodle Native Source Inventory and Delivery
 
+This page documents the older Java/Graal binary, not the current
+[Rust scramble engine](rust-scramble-engine.md). Paths to the binary and its
+verification script below refer to the pre-migration repository revision.
+The source archives remain available for that historical inventory.
+
 Evidence date: 2026-10-23. **Verdict: INCOMPLETE.** Four pinned project/tool/runtime
 source archives are now included; binary distribution remains blocked pending
 the specific runtime/build-source gaps below. This is neither
