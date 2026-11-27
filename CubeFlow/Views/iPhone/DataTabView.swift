@@ -4,6 +4,11 @@ import Charts
 import UIKit
 
 #if os(iOS)
+private struct EventInventoryRequest: Equatable {
+    let session: UUID?
+    let revision: Int
+}
+
 private let sessionsWillDeleteNotification = Notification.Name("CubeFlowSessionsWillDelete")
 private let solvesDidChangeNotification = Notification.Name("CubeFlowSolvesDidChange")
 private let dataSelectionActionDuration: TimeInterval = 0.32
@@ -75,8 +80,14 @@ struct DataTabView: View {
     @State private var endDateFilter = Date()
     @State private var selectedAverageType: AverageListType = .mo3
     @State private var recordSnapshot = RecordSnapshot.empty
-    @State private var filteredSessionSolves: [SessionSolveSample] = []
-    @State private var visibleSessionSolves: [SessionSolveSample] = []
+    @State private var historySnapshot: [SessionSolveSample] = []
+    @State private var timedSessionSolves: [SessionSolveSample] = []
+    @State private var eventAttemptStatistics = EventAttemptStatistics(samples: [])
+    @State private var statisticsEventOverride: PuzzleEvent?
+    @State private var eventInventory: (session: UUID, events: Set<PuzzleEvent>)?
+    @State private var eventInventoryRevision = 0
+    @State private var publishedStatisticsScope: SolveStatisticsScope?
+    @State private var visibleHistorySnapshot: [SessionSolveSample] = []
     @State private var solvePositionByID: [UUID: Int] = [:]
     @State private var averageEntriesSnapshot: [AverageListEntry] = []
     @State private var averageEntriesKey: AverageEntriesSnapshotKey?
@@ -105,7 +116,36 @@ struct DataTabView: View {
     }
 
     private var sessionSolves: [SessionSolveSample] {
-        filteredSessionSolves
+        publishedStatisticsScope == statisticsScope ? timedSessionSolves : []
+    }
+
+    private var filteredSessionSolves: [SessionSolveSample] {
+        publishedStatisticsScope == statisticsScope ? historySnapshot : []
+    }
+
+    private var visibleSessionSolves: [SessionSolveSample] {
+        publishedStatisticsScope == statisticsScope ? visibleHistorySnapshot : []
+    }
+
+    private var statisticsEvent: PuzzleEvent {
+        statisticsEventOverride ?? scrambleEvent
+    }
+
+    private var scrambleEvent: PuzzleEvent {
+        selectedSession.flatMap { PuzzleEvent.fromSolveEvent($0.selectedEventRawValue) } ?? .threeByThree
+    }
+
+    private var showsStatisticsEventSelector: Bool {
+        guard let inventory = eventInventory, inventory.session == selectedSession?.id else { return false }
+        return DataEventSelectorVisibility.shows(events: inventory.events, scramble: scrambleEvent, viewed: statisticsEvent)
+    }
+
+    private var statisticsScope: SolveStatisticsScope? {
+        selectedSession.map { .init(sessionID: $0.id, event: statisticsEvent) }
+    }
+
+    private var scopedAttemptStatistics: EventAttemptStatistics {
+        publishedStatisticsScope == statisticsScope ? eventAttemptStatistics : .init(samples: [])
     }
 
     private var selectedSessionSolveCount: Int {
@@ -115,9 +155,7 @@ struct DataTabView: View {
     @State private var personalBestSingleSolveIDs = Set<UUID>()
 
     private var selectedSessionPuzzleKey: String? {
-        guard let rawValue = selectedSession?.selectedEventRawValue,
-              let event = PuzzleEvent(rawValue: rawValue) else { return nil }
-        return event.scrambleDiagramPuzzleKey
+        statisticsScope?.event.scrambleDiagramPuzzleKey
     }
 
     private var availableAverageTypes: [AverageListType] {
@@ -130,7 +168,9 @@ struct DataTabView: View {
             sessionID: selectedSession.id,
             solveCount: sessionSolves.count,
             languageCode: appLanguage,
-            timeDecimals: solveTimeAccuracy.decimals
+            timeDecimals: solveTimeAccuracy.decimals,
+            event: statisticsEvent,
+            revision: sessionSnapshotGeneration
         )
     }
 
@@ -188,11 +228,12 @@ struct DataTabView: View {
                 )
             )
             .compatibleNavigationDestination(isPresented: $isShowingSearch) {
-                if let selectedSession {
+                if let scope = statisticsScope {
                     DataSolveSearchView(
-                        sessionID: selectedSession.id,
+                        scope: scope,
                         fallbackPuzzleKey: selectedSessionPuzzleKey
                     )
+                    .id(scope)
                 }
             }
             .onAppear { updateSearchAccessoryVisibility(showsSearchAccessory) }
@@ -233,8 +274,13 @@ struct DataTabView: View {
         }
         .sheet(item: $moveRequest) { request in
             SolveMoveDestinationView(sessions: Array(sessions), request: request, languageCode: appLanguage) { destination in
+                guard let scope = statisticsScope, publishedStatisticsScope == scope,
+                      scope.sessionID == request.sourceID,
+                      request.solveIDs.isSubset(of: Set(visibleSessionSolves.map(\.id))) else {
+                    throw CocoaError(.validationMultipleErrors)
+                }
                 try SolveSessionMembership.move(ids: request.solveIDs, from: request.sourceID, to: destination, context: modelContext)
-                filteredSessionSolves.removeAll { request.solveIDs.contains($0.id) }
+                historySnapshot.removeAll { request.solveIDs.contains($0.id) }
                 updateVisibleSessionSolves()
                 endSelecting()
                 NotificationCenter.default.post(name: solvesDidChangeNotification, object: nil)
@@ -245,7 +291,9 @@ struct DataTabView: View {
             AverageDetailSheet(
                 entry: selection.entry,
                 metric: selection.metric,
-                personalBestSingleSolveIDs: personalBestSingleSolveIDs
+                personalBestSingleSolveIDs: personalBestSingleSolveIDs,
+                reportStatistic: selection.scope == .current
+                    ? .current(selection.metric.rawValue) : .best(selection.metric.rawValue)
             )
             .compatibleLargeSheet()
         }
@@ -258,8 +306,29 @@ struct DataTabView: View {
             Text("delete.solves.message")
         }
         .sheet(isPresented: $showingTrendSheet) {
-            TimeTrendSheet(solves: sessionSolves, appLanguage: appLanguage)
+            if statisticsEvent.usesTypedAttemptStatistics {
+                CompatibleNavigationContainer {
+                    List {
+                        if scopedAttemptStatistics.isEmpty {
+                            Text(currentAppLocalizedString("data.no_solves"))
+                        } else {
+                            EventAttemptStatisticsSections(statistics: scopedAttemptStatistics, open: { _ in }, allowsOpening: false)
+                        }
+                    }
+                    .navigationTitle(currentAppLocalizedString(statisticsEvent.localizationKey))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(currentAppLocalizedString("common.done")) { showingTrendSheet = false }
+                        }
+                    }
+                }
                 .compatibleLargeSheet()
+            } else {
+                TimeTrendSheet(solves: sessionSolves, appLanguage: appLanguage)
+                    .id(statisticsScope)
+                    .compatibleLargeSheet()
+            }
         }
         .sheet(isPresented: $showingRecordHistory) {
             RecordHistorySheet(
@@ -292,6 +361,15 @@ struct DataTabView: View {
             ensureSessionExists()
             refreshFilteredSessionSolves()
         }
+        .task(id: EventInventoryRequest(session: selectedSession?.id, revision: eventInventoryRevision)) {
+            guard let session = selectedSession?.id else { return }
+            let revision = eventInventoryRevision
+            let reader = snapshotReader ?? SessionSolveSnapshotReader(viewContext: modelContext)
+            guard let events = try? await reader.events(sessionID: session), !Task.isCancelled,
+                  selectedSession?.id == session, revision == eventInventoryRevision else { return }
+            eventInventory = (session, events)
+            if events.isEmpty { statisticsEventOverride = nil }
+        }
         .onChange(of: selectedSegment) { newValue in
             if newValue != .time {
                 setSelectionMode(false)
@@ -310,8 +388,25 @@ struct DataTabView: View {
         .onChange(of: selectedSessionID) { _ in
             setSelectionMode(false)
             selectedSolveIDs.removeAll()
-            refreshFilteredSessionSolves()
+            statisticsEventOverride = nil
             resetRangeFilters()
+        }
+        .onChange(of: selectedSession.flatMap { PuzzleEvent.fromSolveEvent($0.selectedEventRawValue) }) { _ in
+            statisticsEventOverride = nil
+        }
+        .onChange(of: statisticsScope) { _ in
+            setSelectionMode(false)
+            selectedSolveIDs.removeAll()
+            selectionAnchorID = nil
+            moveRequest = nil
+            showingRecordHistory = false
+            showingTrendSheet = false
+            solveDetailSample = nil
+            recordAverageDetail = nil
+            averageDetailEntry = nil
+            isShowingDeleteSelectedSolvesAlert = false
+            resetRangeFilters()
+            refreshFilteredSessionSolves()
         }
         .onChange(of: solveSortOptionRawValue) { _ in
             updateVisibleSessionSolves()
@@ -326,6 +421,7 @@ struct DataTabView: View {
         .onChange(of: startDateFilter) { _ in if isDateRangeFilterEnabled { updateVisibleSessionSolves() } }
         .onChange(of: endDateFilter) { _ in if isDateRangeFilterEnabled { updateVisibleSessionSolves() } }
         .onReceive(NotificationCenter.default.publisher(for: solvesDidChangeNotification)) { _ in
+            eventInventoryRevision += 1
             refreshFilteredSessionSolves()
         }
         .onChange(of: selectedAverageType) { _ in
@@ -417,6 +513,23 @@ struct DataTabView: View {
     private var glassSegmentedControl: some View {
         HStack {
             segmentedControl
+            if !isSelecting && showsStatisticsEventSelector {
+                Menu {
+                    Picker(currentAppLocalizedString("competitions.filter.event"), selection: Binding(
+                        get: { statisticsEvent }, set: { statisticsEventOverride = $0 }
+                    )) {
+                        ForEach(PuzzleEvent.allCases, id: \.self) { event in
+                            Text(currentAppLocalizedString(event.localizationKey)).tag(event)
+                        }
+                    }
+                } label: {
+                    Text(currentAppLocalizedString(statisticsEvent.localizationKey))
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 8)
+                }
+                .accessibilityIdentifier("data-statistics-event")
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 10)
@@ -515,7 +628,7 @@ struct DataTabView: View {
             if isLoadingSessionSnapshot {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if sessionSolves.isEmpty {
+            } else if filteredSessionSolves.isEmpty {
                 VStack {
                     Text("data.no_solves")
                         .font(.system(size: 18, weight: .medium))
@@ -635,6 +748,13 @@ struct DataTabView: View {
             if isLoadingSessionSnapshot {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if statisticsEvent.usesTypedAttemptStatistics && !scopedAttemptStatistics.isEmpty {
+                List {
+                    EventAttemptStatisticsSections(statistics: scopedAttemptStatistics) { id in
+                        solveDetailSample = filteredSessionSolves.first { $0.id == id }
+                    }
+                }
+                .listStyle(.insetGrouped)
             } else if availableAverageTypes.isEmpty {
                 VStack {
                     Text("data.no_averages")
@@ -663,9 +783,18 @@ struct DataTabView: View {
             if isLoadingSessionSnapshot || isComputingRecordSnapshot {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if sessionSolves.isEmpty && scopedAttemptStatistics.isEmpty {
+                Text(currentAppLocalizedString("data.no_solves"))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 48)
             } else {
                 List {
-                    Section(selectedSession?.name ?? "") {
+                    EventAttemptStatisticsSections(statistics: scopedAttemptStatistics) { id in
+                        solveDetailSample = filteredSessionSolves.first { $0.id == id }
+                    }
+                    if !sessionSolves.isEmpty {
+                        Section(selectedSession?.name ?? "") {
                         recordRow(
                             title: localizedRecordLabel("data.session_mean"),
                             value: recordSnapshot.sessionMeanText,
@@ -681,6 +810,7 @@ struct DataTabView: View {
                             value: recordSnapshot.worstTimeText,
                             action: showWorstSingle
                         )
+                        }
                     }
 
                     if recordFilterOption != .best, !recordSnapshot.currentStats.isEmpty {
@@ -840,7 +970,7 @@ struct DataTabView: View {
                             if let glyph = solveEventGlyph(solve) {
                                 CompetitionEventGlyph(glyph: glyph, eventName: solveEventName(solve), size: 15, color: .secondary)
                             }
-                            Text(appLocalizedString(solve.inputSource?.localizationKey ?? "solve.method.unknown", languageCode: appLanguage))
+                            Text(appLocalizedString(solve.eventAttempt?.titleKey ?? solve.inputSource?.localizationKey ?? "solve.method.unknown", languageCode: appLanguage))
                                 .font(.subheadline).foregroundStyle(.secondary).layoutPriority(1)
                             Spacer(minLength: 2)
                             Text(SolveMetrics.displayDate(solve.date, languageCode: appLanguage))
@@ -908,8 +1038,10 @@ struct DataTabView: View {
                 width: layout.actionWidths[0], height: layout.height),
             move.map { title in DataSelectionToolbarAction(title: title, isDestructive: false, enabled: true,
                 identifier: "data-selection-move", perform: {
-                    guard !selectedSolveIDs.isEmpty, let source = selectedSession else { return }
-                    moveRequest = SolveMoveRequest(sourceID: source.id, solveIDs: selectedSolveIDs)
+                    guard let scope = statisticsScope, publishedStatisticsScope == scope else { return }
+                    let ids = selectedSolveIDs.intersection(visibleSessionSolves.lazy.map(\.id))
+                    guard !ids.isEmpty else { return }
+                    moveRequest = SolveMoveRequest(sourceID: scope.sessionID, solveIDs: ids)
                 }, systemImage: layout.iconActions[1] ? "folder" : nil,
                 width: layout.actionWidths[1], height: layout.height) },
             DataSelectionToolbarAction(title: title, isDestructive: true, enabled: hasSelection,
@@ -993,14 +1125,16 @@ struct DataTabView: View {
     }
 
     private func deleteSelectedSolves() {
-        let deletedIDs = selectedSolveIDs
-        guard let solves = try? modelContext.fetchSolves(with: deletedIDs) else { return }
+        guard let scope = statisticsScope, publishedStatisticsScope == scope else { return }
+        let deletedIDs = selectedSolveIDs.intersection(visibleSessionSolves.lazy.map(\.id))
+        guard let solves = try? modelContext.fetchSolves(with: deletedIDs, in: scope.sessionID) else { return }
         for solve in solves {
+            guard scope.event.matchesStatisticsEvent(solve.event) else { continue }
             solve.comment = ""
             modelContext.delete(solve)
         }
         try? modelContext.save()
-        filteredSessionSolves.removeAll { deletedIDs.contains($0.id) }
+        historySnapshot.removeAll { deletedIDs.contains($0.id) }
         updateVisibleSessionSolves()
         selectedSolveIDs.removeAll()
         NotificationCenter.default.post(name: solvesDidChangeNotification, object: nil)
@@ -1098,7 +1232,8 @@ struct DataTabView: View {
                 isPersonalBest: isPersonalBest,
                 solves: windowSolves
             ),
-            metric: AverageDetailMetric(metric)
+            metric: AverageDetailMetric(metric),
+            scope: scope
         )
     }
 
@@ -1125,6 +1260,9 @@ struct DataTabView: View {
         averageComputationGeneration += 1
         recordSnapshotKey = nil
         averageEntriesKey = nil
+        publishedStatisticsScope = nil
+        recordSnapshot = .empty
+        averageEntriesSnapshot = []
         if showingSessionSheet || sessionSnapshotDeferred {
             // The sheet commits the real selection immediately. Its parent
             // does not need to load each intermediate session behind it.
@@ -1135,9 +1273,11 @@ struct DataTabView: View {
         #if DEBUG
         performanceProbe?.dataRequests += 1
         #endif
-        guard let selectedSession else {
-            filteredSessionSolves = []
-            visibleSessionSolves = []
+        guard let scope = statisticsScope else {
+            historySnapshot = []
+            timedSessionSolves = []
+            eventAttemptStatistics = EventAttemptStatistics(samples: [])
+            visibleHistorySnapshot = []
             reconcileVisibleSelection()
             solvePositionByID = [:]
             recordSnapshotKey = nil
@@ -1145,19 +1285,26 @@ struct DataTabView: View {
             return
         }
 
-        let sessionID = selectedSession.id
+        let sessionID = scope.sessionID
         let generation = sessionSnapshotGeneration
         let reader = snapshotReader ?? SessionSolveSnapshotReader(viewContext: modelContext)
         snapshotReader = reader
         isLoadingSessionSnapshot = true
         sessionSnapshotTask = Task {
-            let snapshots = (try? await reader.load(sessionID: sessionID)) ?? []
+            let snapshots = (try? await reader.load(sessionID: sessionID, event: scope.event)) ?? []
             guard !Task.isCancelled, generation == sessionSnapshotGeneration else { return }
-            let indexWorker = Task.detached(priority: .userInitiated) { try DataSessionDerivedIndex(snapshots) }
+            let indexWorker = Task.detached(priority: .userInitiated) {
+                let scoped = EventScopedSolveStatistics(samples: snapshots, event: scope.event)
+                return (try DataSessionDerivedIndex(scoped.history), scoped)
+            }
             let index = await withTaskCancellationHandler(operation: { try? await indexWorker.value },
                 onCancel: { indexWorker.cancel() })
-            guard !Task.isCancelled, generation == sessionSnapshotGeneration, let index else { return }
-            filteredSessionSolves = snapshots
+            guard !Task.isCancelled, generation == sessionSnapshotGeneration,
+                  statisticsScope == scope, let (index, scoped) = index else { return }
+            historySnapshot = scoped.history
+            timedSessionSolves = scoped.timed
+            eventAttemptStatistics = EventAttemptStatistics(samples: scoped.attempts)
+            publishedStatisticsScope = scope
             #if DEBUG
             performanceProbe?.dataCount = snapshots.count
             #endif
@@ -1185,7 +1332,7 @@ struct DataTabView: View {
         guard !sessionSnapshotDeferred else { return }
         let sortOption = DataSolveSortOption(rawValue: solveSortOptionRawValue) ?? .newest
         if !hasActiveSolveFilters {
-            visibleSessionSolves = filteredSessionSolves
+            visibleHistorySnapshot = filteredSessionSolves
             reconcileVisibleSelection()
             return
         }
@@ -1212,7 +1359,7 @@ struct DataTabView: View {
 
             return true
         }
-        visibleSessionSolves = sortOption == .newest ? matchingSolves : matchingSolves.sorted(by: sortOption.areInIncreasingOrder)
+        visibleHistorySnapshot = sortOption == .newest ? matchingSolves : matchingSolves.sorted(by: sortOption.areInIncreasingOrder)
         reconcileVisibleSelection()
     }
 
@@ -1337,7 +1484,9 @@ struct DataTabView: View {
         return AverageEntriesSnapshotKey(
             sessionID: selectedSession.id,
             solveCount: sessionSolves.count,
-            averageType: selectedAverageType
+            averageType: selectedAverageType,
+            event: statisticsEvent,
+            revision: sessionSnapshotGeneration
         )
     }
 
@@ -1385,6 +1534,8 @@ private struct AverageEntriesSnapshotKey: Equatable {
     let sessionID: UUID
     let solveCount: Int
     let averageType: AverageListType
+    let event: PuzzleEvent
+    let revision: Int
 }
 
 private struct DataTabLeadingToolbarModifier: ViewModifier {
@@ -1652,15 +1803,17 @@ nonisolated struct DataSessionDerivedIndex: Sendable {
         var positions: [UUID: Int] = [:]
         positions.reserveCapacity(solves.count)
         var personalBests: Set<UUID> = []
-        var best: Double?
+        var bestByEvent: [String: Double] = [:]
         var bounds = DataSolveFilterBounds()
         for (offset, solve) in solves.reversed().enumerated() {
             if offset.isMultiple(of: 128) { try Task.checkCancellation() }
             positions[solve.id] = offset + 1
             let time = solve.adjustedTime
-            if let time, best.map({ time < $0 }) ?? true {
+            let event = PuzzleEvent.fromSolveEvent(solve.eventRawValue)?.rawValue ?? solve.eventRawValue
+            if let time, bestByEvent[event].map({ time < $0 }) ?? true,
+               PuzzleEvent.fromSolveEvent(event)?.usesTypedAttemptStatistics != true {
                 personalBests.insert(solve.id)
-                best = time
+                bestByEvent[event] = time
             }
             bounds.include(time: time, date: solve.date)
         }
@@ -2331,7 +2484,7 @@ struct DataBottomSearchBar: View {
 private struct DataSolveSearchView: View {
     @Environment(\.managedObjectContext) private var modelContext
     @Environment(\.solveTimeAccuracy) private var solveTimeAccuracy
-    let sessionID: UUID
+    let scope: SolveStatisticsScope
     let fallbackPuzzleKey: String?
     @AppStorage("appLanguage") private var appLanguage: String = "en"
     @State private var query = ""
@@ -2461,7 +2614,7 @@ private struct DataSolveSearchView: View {
         pendingIndexSamples = nil
         let generation = loadGeneration, reader = SessionSolveSnapshotReader(viewContext: modelContext)
         loadTask = Task {
-            let snapshots = (try? await reader.load(sessionID: sessionID)) ?? []
+            let snapshots = (try? await reader.load(sessionID: scope.sessionID, event: scope.event)) ?? []
             guard !Task.isCancelled, loadGeneration == generation else { return }
             pendingIndexSamples = snapshots
             rebuildSearchIndex(for: snapshots)
@@ -2589,7 +2742,7 @@ private enum RecordHistoryMetric: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-private enum RecordDetailScope: Sendable {
+private enum RecordDetailScope: Equatable, Sendable {
     case current
     case best
 }
@@ -2621,6 +2774,7 @@ private struct AverageDetailMetric: Sendable {
 private struct RecordAverageDetailSelection: Identifiable, Sendable {
     let entry: AverageListEntry
     let metric: AverageDetailMetric
+    let scope: RecordDetailScope
 
     nonisolated var id: String { "\(metric.rawValue)-\(entry.position)" }
 }
@@ -2876,7 +3030,8 @@ enum SolveDetailAcceptance {
     static func view(for solve: Solve, notesProbe: SolveNotesTestProbe? = nil) -> some View {
         SolveDetailSheet(sample: SessionSolveSample(id: solve.id, date: solve.date, time: solve.time,
             resultRaw: solve.resultRaw, scramble: solve.scramble, comment: solve.comment,
-            eventRawValue: solve.event, inputSourceRaw: solve.inputSourceRaw), position: nil, fallbackPuzzleKey: nil)
+            eventRawValue: solve.event, inputSourceRaw: solve.inputSourceRaw, eventAttempt: solve.eventAttempt),
+            position: nil, fallbackPuzzleKey: nil)
             .environment(\.solveNotesTestProbe, notesProbe)
     }
 }
@@ -2896,6 +3051,7 @@ private struct SolveDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.managedObjectContext) private var modelContext
     @Environment(\.solveTimeAccuracy) private var solveTimeAccuracy
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let sample: SessionSolveSample
     private let position: Int?
     private let fallbackPuzzleKey: String?
@@ -2912,6 +3068,8 @@ private struct SolveDetailSheet: View {
     @State private var shareContentKind: SolveShareContentKind = .solveCard
     @State private var shareBackground: SolveShareBackground = .light
     @State private var reconstruction: SolveReconstruction?
+    @State private var showingAttemptNotes = false
+    @Namespace private var attemptNotesGeometry
 
     init(sample: SessionSolveSample, position: Int?, fallbackPuzzleKey: String?) {
         self.sample = sample
@@ -2943,9 +3101,164 @@ private struct SolveDetailSheet: View {
         puzzleKey != nil && !sample.scramble.isEmpty
     }
 
+    @ViewBuilder
+    private func withSolveDetailActions(_ content: some View) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbar {
+                solveDetailShareItem
+                ToolbarSpacer(.fixed, placement: .topBarLeading)
+                solveDetailCopyItem.separated
+            }
+        } else {
+            content.toolbar {
+                solveDetailShareItem
+                solveDetailCopyItem
+            }
+        }
+    }
+
+    private var solveDetailShareItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                showingShareOptions = true
+            } label: {
+                if isRenderingShareImage {
+                    ProgressView()
+                } else {
+                    Image(systemName: "square.and.arrow.up")
+                }
+            }
+            .disabled(isRenderingShareImage)
+            .accessibilityLabel("Share this solve")
+            .popover(
+                isPresented: $showingShareOptions,
+                attachmentAnchor: .rect(.bounds),
+                arrowEdge: .top
+            ) {
+                solveShareOptions
+            }
+            .alert(
+                "Unable to Share Solve",
+                isPresented: Binding(
+                    get: { shareErrorMessage != nil },
+                    set: { if !$0 { shareErrorMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) { shareErrorMessage = nil }
+            } message: {
+                Text(shareErrorMessage ?? "")
+            }
+        }
+    }
+
+    private var solveDetailCopyItem: StatisticsTextCopyToolbarItem {
+        StatisticsTextCopyToolbarItem {
+            StatisticsTextReport(statistic: .single, value: nil, solves: [sample], excludedIDs: [])
+                .text(decimals: solveTimeAccuracy.decimals)
+        }
+    }
+
+    @ViewBuilder
     var body: some View {
+        if sample.isEventAttempt {
+            eventAttemptDetail
+        } else {
+            timedSolveDetail
+        }
+    }
+
+    private var eventAttemptDetail: some View {
         CompatibleNavigationContainer {
-            ScrollView {
+            eventAttemptDetailWithToolbar
+            .navigationTitle(navigationTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .alert("delete.solve.title", isPresented: $isShowingDeleteSolveAlert) {
+                Button("common.delete", role: .destructive, action: deleteSolve)
+                Button("common.cancel", role: .cancel) {}
+            } message: { Text("delete.solve.message") }
+        }
+    }
+
+    @ViewBuilder private var eventAttemptDetailWithToolbar: some View {
+        if let attempt = sample.eventAttempt, attempt.isFMCOutcome {
+            let actions = FMCResultToolbarActions(attempt: attempt, hidden: showingAttemptNotes)
+            let surface = AttemptNotesContainer { eventAttemptDetailSurface }
+            if #available(iOS 26.0, *) {
+                surface.toolbar {
+                    actions.separated
+                    fmcDetailCloseItem
+                }
+            } else {
+                surface.toolbar {
+                    actions
+                    fmcDetailCloseItem
+                }
+            }
+        } else {
+            eventAttemptDetailSurface.toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("common.done") { dismiss() } }
+            }
+        }
+    }
+
+    private var fmcDetailCloseItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { dismiss() } label: { SolveDetailCloseSymbol() }
+                .accessibilityLabel(Text("common.done"))
+                .disabled(showingAttemptNotes)
+                .opacity(showingAttemptNotes ? 0 : 1)
+                .accessibilityHidden(showingAttemptNotes)
+        }
+    }
+
+    private var eventAttemptDetailSurface: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(SolveMetrics.displayDate(sample.date, languageCode: appLanguage))
+                    .foregroundStyle(.secondary)
+                if let attempt = sample.eventAttempt {
+                    if attempt.isFMCOutcome {
+                        FMCAttemptResultContent(attempt: attempt, notesOpen: showingAttemptNotes,
+                            notesGeometry: attemptNotesGeometry) { setAttemptNotesPresented(true) }
+                    } else {
+                        HStack(spacing: 12) {
+                            StatisticsTextCopyButton(makeReport: { attempt.shareText() })
+                            StatisticsImageShareButton(card: StatisticsShareCard(attempt: attempt))
+                        }
+                        AttemptResultSummary(attempt: attempt, showScrambles: true)
+                    }
+                } else {
+                    Text("event_attempt.unavailable")
+                }
+                Button("common.delete", role: .destructive) { isShowingDeleteSolveAlert = true }
+            }
+            .frame(maxWidth: 660, alignment: .leading)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .allowsHitTesting(!showingAttemptNotes)
+        .accessibilityHidden(showingAttemptNotes)
+        .overlay {
+            ZStack {
+                if showingAttemptNotes, let notes = sample.eventAttempt?.scratchpad {
+                    AttemptNotesCard(namespace: attemptNotesGeometry, close: { setAttemptNotesPresented(false) }) {
+                        AttemptReadOnlyNotes(text: notes)
+                    }
+                }
+            }
+            .allowsHitTesting(showingAttemptNotes)
+        }
+    }
+
+    private func setAttemptNotesPresented(_ presented: Bool) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.9)) {
+            showingAttemptNotes = presented
+        }
+    }
+
+    private var timedSolveDetail: some View {
+        CompatibleNavigationContainer {
+            withSolveDetailActions(ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(SolveMetrics.displayDate(sample.date, languageCode: appLanguage))
@@ -2993,50 +3306,18 @@ private struct SolveDetailSheet: View {
             .modifier(SolveNotesScrollDismissal())
             .compatibleSoftScrollEdgeEffect()
             .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.inline))
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("common.done", action: finishEditingNotes)
                 }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingShareOptions = true
-                    } label: {
-                        if isRenderingShareImage {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                    }
-                    .disabled(isRenderingShareImage)
-                    .accessibilityLabel("Share this solve")
-                    .popover(
-                        isPresented: $showingShareOptions,
-                        attachmentAnchor: .rect(.bounds),
-                        arrowEdge: .top
-                    ) {
-                        solveShareOptions
-                    }
-                    .alert(
-                        "Unable to Share Solve",
-                        isPresented: Binding(
-                            get: { shareErrorMessage != nil },
-                            set: { if !$0 { shareErrorMessage = nil } }
-                        )
-                    ) {
-                        Button("OK", role: .cancel) { shareErrorMessage = nil }
-                    } message: {
-                        Text(shareErrorMessage ?? "")
-                    }
-                }
-
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         saveComment()
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
+                        SolveDetailCloseSymbol()
                     }
                     .accessibilityLabel(Text("common.done"))
                 }
@@ -3341,6 +3622,7 @@ private struct AverageDetailSheet: View {
     let entry: AverageListEntry
     let metric: AverageDetailMetric
     let personalBestSingleSolveIDs: Set<UUID>
+    var reportStatistic: StatisticsTextReport.Statistic? = nil
     @AppStorage("appLanguage") private var appLanguage: String = "en"
     @State private var selectedSolve: SessionSolveSample?
 
@@ -3359,27 +3641,7 @@ private struct AverageDetailSheet: View {
     }
 
     private var trimmedSolveIDs: Set<UUID> {
-        let trimmingCount = metric.trimmingCount
-        guard trimmingCount > 0 else { return [] }
-
-        let fastestFiniteIDs = entry.solves
-            .compactMap { solve -> (UUID, Double)? in
-                guard let adjustedTime = solve.adjustedTime else { return nil }
-                return (solve.id, adjustedTime)
-            }
-            .sorted { $0.1 < $1.1 }
-            .prefix(trimmingCount)
-            .map(\.0)
-
-        let slowestIDs = entry.solves
-            .map { solve -> (UUID, Double) in
-                (solve.id, solve.adjustedTime ?? .infinity)
-            }
-            .sorted { $0.1 > $1.1 }
-            .prefix(trimmingCount)
-            .map(\.0)
-
-        return Set(fastestFiniteIDs + slowestIDs)
+        StatisticsTextReport.excludedSolveIDs(in: entry.solves, trimmingCount: metric.trimmingCount)
     }
 
     private var endingSolvePosition: Int {
@@ -3413,6 +3675,7 @@ private struct AverageDetailSheet: View {
     }
 
     var body: some View {
+        let excludedIDs = trimmedSolveIDs
         CompatibleNavigationContainer {
             List {
                 Section {
@@ -3437,7 +3700,7 @@ private struct AverageDetailSheet: View {
                     template: dataTabLocalizedString(for: "common.solves_format", languageCode: appLanguage)
                 )) {
                     ForEach(Array(orderedSolves.enumerated()), id: \.element.id) { index, solve in
-                        averageSolveRow(solve, position: entry.position + index)
+                        averageSolveRow(solve, position: entry.position + index, excluded: excludedIDs.contains(solve.id))
                     }
                 }
             }
@@ -3447,6 +3710,18 @@ private struct AverageDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    StatisticsImageShareButton(card: StatisticsShareCard(
+                        title: navigationTitle,
+                        result: SolveMetrics.formatAverage(entry.value, decimals: solveTimeAccuracy.decimals),
+                        rows: [
+                            (dataTabLocalizedString(for: "data.best_time", languageCode: appLanguage),
+                             bestSolve.map { SolveMetrics.displayTime(for: $0, decimals: solveTimeAccuracy.decimals) } ?? "-"),
+                            (dataTabLocalizedString(for: "data.worst_time", languageCode: appLanguage),
+                             worstSolve.map { SolveMetrics.displayTime(for: $0, decimals: solveTimeAccuracy.decimals) } ?? "-")
+                        ]
+                    ))
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         dismiss()
                     } label: {
@@ -3455,6 +3730,12 @@ private struct AverageDetailSheet: View {
                     .accessibilityLabel(Text("common.done"))
                 }
             }
+            .modifier(StatisticsTextCopyToolbar {
+                StatisticsTextReport(
+                    statistic: reportStatistic ?? .historical(metric.rawValue),
+                    value: entry.value, solves: entry.solves, excludedIDs: excludedIDs
+                ).text(decimals: solveTimeAccuracy.decimals)
+            })
             .sheet(item: $selectedSolve) { solve in
                 SolveDetailSheet(
                     sample: solve,
@@ -3496,9 +3777,9 @@ private struct AverageDetailSheet: View {
         .padding(.vertical, isPrimary ? 6 : 3)
     }
 
-    private func averageSolveRow(_ solve: SessionSolveSample, position: Int) -> some View {
+    private func averageSolveRow(_ solve: SessionSolveSample, position: Int, excluded: Bool) -> some View {
         let timeText = SolveMetrics.displayTime(for: solve, decimals: solveTimeAccuracy.decimals)
-        let displayText = trimmedSolveIDs.contains(solve.id) ? "(\(timeText))" : timeText
+        let displayText = excluded ? "(\(timeText))" : timeText
 
         return Button {
             selectedSolve = solve

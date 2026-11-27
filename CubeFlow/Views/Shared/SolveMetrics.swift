@@ -3,6 +3,23 @@ import Foundation
 enum SolveMetrics {
     typealias AverageRank = (value: Double, isDNF: Bool)
 
+    nonisolated static func formatOfficialSingle(
+        _ seconds: Double, decimals: Int, numeralScope: NumeralScope = .app,
+        numeralPreferences: NumeralPreferencesSnapshot? = nil
+    ) -> String {
+        formatTime(seconds, decimals: seconds >= 600 ? 0 : min(decimals, 2),
+                   numeralScope: numeralScope, numeralPreferences: numeralPreferences)
+    }
+
+    // Practice history retains the user's selected sub-second display precision.
+    private nonisolated static func formatPracticeSingle(
+        _ seconds: Double, decimals: Int, numeralScope: NumeralScope,
+        numeralPreferences: NumeralPreferencesSnapshot?
+    ) -> String {
+        formatTime(seconds, decimals: seconds >= 600 ? 0 : decimals,
+                   numeralScope: numeralScope, numeralPreferences: numeralPreferences)
+    }
+
     nonisolated static func formatTime(
         _ seconds: Double,
         decimals: Int,
@@ -60,6 +77,7 @@ enum SolveMetrics {
 
     @MainActor
     static func adjustedTime(for solve: Solve) -> Double? {
+        guard !solve.isEventAttempt else { return nil }
         switch solve.result {
         case .solved:
             return solve.time
@@ -71,6 +89,7 @@ enum SolveMetrics {
     }
 
     nonisolated static func adjustedTime(for solve: SessionSolveSample) -> Double? {
+        guard !solve.isEventAttempt else { return nil }
         switch SolveResult(rawValue: solve.resultRaw) ?? .solved {
         case .solved:
             return solve.time
@@ -88,11 +107,14 @@ enum SolveMetrics {
         numeralScope: NumeralScope = .app,
         numeralPreferences: NumeralPreferencesSnapshot? = nil
     ) -> String {
+        if solve.isEventAttempt {
+            return solve.eventAttempt?.summary() ?? currentAppLocalizedString("common.not_available")
+        }
         switch solve.result {
         case .solved:
-            return formatTime(solve.time, decimals: decimals, numeralScope: numeralScope, numeralPreferences: numeralPreferences)
+            return formatPracticeSingle(solve.time, decimals: decimals, numeralScope: numeralScope, numeralPreferences: numeralPreferences)
         case .plusTwo:
-            return "\(formatTime(solve.time + 2, decimals: decimals, numeralScope: numeralScope, numeralPreferences: numeralPreferences))+"
+            return "\(formatPracticeSingle(solve.time + 2, decimals: decimals, numeralScope: numeralScope, numeralPreferences: numeralPreferences))+"
         case .dnf:
             return currentAppLocalizedString("common.dnf")
         }
@@ -104,11 +126,14 @@ enum SolveMetrics {
         numeralScope: NumeralScope = .app,
         numeralPreferences: NumeralPreferencesSnapshot? = nil
     ) -> String {
+        if solve.isEventAttempt {
+            return solve.eventAttempt?.summary() ?? currentAppLocalizedString("common.not_available")
+        }
         switch SolveResult(rawValue: solve.resultRaw) ?? .solved {
         case .solved:
-            return formatTime(solve.time, decimals: decimals, numeralScope: numeralScope, numeralPreferences: numeralPreferences)
+            return formatPracticeSingle(solve.time, decimals: decimals, numeralScope: numeralScope, numeralPreferences: numeralPreferences)
         case .plusTwo:
-            return "\(formatTime(solve.time + 2, decimals: decimals, numeralScope: numeralScope, numeralPreferences: numeralPreferences))+"
+            return "\(formatPracticeSingle(solve.time + 2, decimals: decimals, numeralScope: numeralScope, numeralPreferences: numeralPreferences))+"
         case .dnf:
             return currentAppLocalizedString("common.dnf")
         }

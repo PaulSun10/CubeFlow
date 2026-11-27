@@ -103,7 +103,32 @@ struct CubeFlowApp: App {
 
     init() {
         #if DEBUG && os(iOS) && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["CUBEFLOW_DATA_TOOLBAR_UI_TEST"] == "1" {
+        if ProcessInfo.processInfo.environment["CUBEFLOW_FTO_STARTUP_UI_TEST"] == "1" {
+            let store = PersistenceController(inMemory: true)
+            let context = store.container.viewContext
+            let session = Session(name: "FTO startup fixture", selectedEventRawValue: PuzzleEvent.fto.rawValue, context: context)
+            session.id = UUID(uuidString: "16AAE16F-FF81-41AD-ABDE-667370754200")!
+            try! context.save()
+            persistenceController = store
+        } else if ProcessInfo.processInfo.environment["CUBEFLOW_TIMER_TOUCH_UI_TEST"] == "1" {
+            let store = PersistenceController(inMemory: true)
+            let context = store.container.viewContext
+            let session = Session(name: "Touch Timer fixture", selectedTimingMethodRawValue: SessionTimingMethod.timer.rawValue, context: context)
+            if let raw = ProcessInfo.processInfo.environment["CUBEFLOW_EVENT_ATTEMPT_UI_TEST_ID"],
+               let id = UUID(uuidString: raw) { session.id = id }
+            try! context.save()
+            persistenceController = store
+        } else if let eventFixture = ProcessInfo.processInfo.environment["CUBEFLOW_EVENT_SCOPE_UI_TEST"] {
+            let store = PersistenceController(inMemory: true)
+            let context = store.container.viewContext
+            let session = Session(name: "Event scope fixture", selectedEventRawValue: "3X3", context: context)
+            for index in 0..<(eventFixture == "timer" ? 101 : 2) {
+                _ = Solve(time: 41.4, scramble: "R U", event: index.isMultiple(of: 2) ? "3x3" : "333",
+                          session: session, context: context)
+            }
+            try! context.save()
+            persistenceController = store
+        } else if ProcessInfo.processInfo.environment["CUBEFLOW_DATA_TOOLBAR_UI_TEST"] == "1" {
             let store = PersistenceController(inMemory: true)
             let context = store.container.viewContext
             let source = Session(name: "Toolbar source", context: context)

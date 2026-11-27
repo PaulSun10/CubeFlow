@@ -15,6 +15,7 @@ import SwiftUI
         let identity: SmartCubeRecoveryPlanIdentity
         var diagram: ScrambleDiagramSnapshot? = nil
         var prefetchIsReady: Bool = false
+        var bottomCardFrames: [CGRect] = []
     }
     var prepare: ((String) -> Void)?
     var snapshot: (() -> Snapshot)?
@@ -25,6 +26,7 @@ import SwiftUI
     var stop: ((Double) -> Void)?
     var save: (() -> Void)?
     var selectEvent: ((PuzzleEvent) -> Void)?
+    var diagramRequested: ((TimerScrambleGenerationContext) -> Void)?
     var cancelInspection: (() -> Void)?
     var restartInspection: (() -> Void)?
     var inspection: (() -> (active: Bool, canRestart: Bool, running: Bool))?
@@ -32,7 +34,7 @@ import SwiftUI
                     @escaping @MainActor (TimerScrambleGenerationPayload) -> Void) -> Void)?
     func reset() {
         prepare = nil; snapshot = nil; displayedPathText = nil; next = nil; start = nil; finish = nil
-        stop = nil; save = nil; selectEvent = nil; generate = nil
+        stop = nil; save = nil; selectEvent = nil; generate = nil; diagramRequested = nil
         cancelInspection = nil; restartInspection = nil; inspection = nil
     }
 }

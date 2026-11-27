@@ -7,6 +7,16 @@ import WebKit
 
 @MainActor final class TimerRefreshInteractionTests: XCTestCase {
     private func views(_ root: UIView) -> [UIView] { [root] + root.subviews.flatMap(views) }
+    private func preparedPixels(_ snapshot: ScrambleDiagramSnapshot) throws -> Data {
+        switch snapshot.content {
+        case .vector(let diagram):
+            let rendered = try XCTUnwrap(diagram.rasterize())
+            return try XCTUnwrap(UIImage(cgImage: rendered).pngData())
+        case .png(let bytes):
+            XCTAssertNotNil(UIImage(data: bytes))
+            return bytes
+        }
+    }
     private func wait(_ predicate: () -> Bool) async throws {
         for _ in 0..<300 {
             if predicate() { return }
@@ -86,8 +96,8 @@ import WebKit
         try await wait { probe.snapshot?().scramble == "R U F2" }
         let old = try XCTUnwrap(probe.snapshot?().diagram)
         XCTAssertEqual(old.scramble, "R U F2")
-        XCTAssertNotNil(UIImage(data: old.pngData))
-        XCTAssertFalse(views(window).contains { $0 is WKWebView }, "Cards displays the prepared image, not a reloading Web page")
+        let oldPixels = try preparedPixels(old)
+        XCTAssertFalse(views(window).contains { $0 is WKWebView }, "Cards displays the prepared diagram, not a reloading Web page")
         let original = try XCTUnwrap(views(window).compactMap { $0 as? UIButton }
             .first { $0.accessibilityIdentifier == "timer-next-scramble" })
         try await wait { pending.contains { $0.1 == "prefetch" } }
@@ -105,8 +115,7 @@ import WebKit
         try await wait { probe.snapshot?().scramble == "L D B2" }
         let next = try XCTUnwrap(probe.snapshot?().diagram)
         XCTAssertEqual(next.scramble, "L D B2")
-        XCTAssertNotEqual(next.pngData, old.pngData)
-        XCTAssertNotNil(UIImage(data: next.pngData))
+        XCTAssertNotEqual(try preparedPixels(next), oldPixels)
         let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         })

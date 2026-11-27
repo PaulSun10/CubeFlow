@@ -94,8 +94,6 @@ function parseScramble(scramble) {
 var pyraImage = (function() {
 
     var Canvas = require("canvas")
-    pyraCanvas = new Canvas.createCanvas(315, 253.31243060694828);
-    ctx = pyraCanvas.getContext('2d');
 
     var width = 45;
     var posit = [];
@@ -140,6 +138,8 @@ var pyraImage = (function() {
     }
 
     return function(moveseq, colorsIn) {
+        pyraCanvas = new Canvas.createCanvas(315, 253.31243060694828);
+        ctx = pyraCanvas.getContext('2d');
         if(colorsIn === "default") {
             colors = "#0f0#f00#00f#ff0".match(colre);
         } else {

@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import Combine
 
 struct AlgRecognitionTrainerView: View {
     @AppStorage("scrambleDiagramColorSchemeData") private var casePaletteData: Data?
@@ -14,7 +13,9 @@ struct AlgRecognitionTrainerView: View {
 
     @AppStorage("algTrainerAttemptStore") private var attemptStore: String = "[]"
     @Environment(\.dismiss) private var dismiss
-    private let sessionTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    #if DEBUG && os(iOS)
+    @Environment(\.appPerformanceProbe) private var performanceProbe
+    #endif
     @State private var currentQuestion: AlgTrainerQuestion?
     @State private var selectedAnswerID: String?
     @State private var lastQuestionSeedID: String?
@@ -27,9 +28,12 @@ struct AlgRecognitionTrainerView: View {
     @State private var sessionStartDate = Date()
     @State private var questionStartDate = Date()
     @State private var totalAnsweredRecognitionDuration: TimeInterval = 0
-    @State private var now = Date()
+    @State private var sessionEndDate: Date?
 
     var body: some View {
+        #if DEBUG && os(iOS)
+        let _ = performanceProbe.map { $0.trainerBodies += 1 }
+        #endif
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -232,7 +236,7 @@ struct AlgRecognitionTrainerView: View {
                         wrongCount: max(answeredCount - correctCount, 0),
                         skipCount: skipCount,
                         bestStreak: bestStreak,
-                        sessionDuration: sessionDuration,
+                        sessionDuration: max((sessionEndDate ?? Date()).timeIntervalSince(sessionStartDate), 0),
                         averageRecognitionDuration: averageRecognitionDuration
                     ),
                     weakItems: makeAlgTrainerWeakReviewItems(from: decodeAlgTrainerAttempts(from: attemptStore), languageCode: languageCode),
@@ -255,6 +259,7 @@ struct AlgRecognitionTrainerView: View {
                         dismiss()
                     } else {
                         triggerActionHaptic()
+                        sessionEndDate = .now
                         isShowingSummary = true
                     }
                 }
@@ -265,12 +270,8 @@ struct AlgRecognitionTrainerView: View {
         .onAppear {
             if currentQuestion == nil {
                 sessionStartDate = Date()
-                now = sessionStartDate
                 generateNextQuestion()
             }
-        }
-        .onReceive(sessionTicker) { value in
-            now = value
         }
     }
 
@@ -326,7 +327,7 @@ struct AlgRecognitionTrainerView: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.secondary)
             Spacer()
-            Text(formatAlgTrainerSessionDuration(sessionDuration))
+            AlgTrainerElapsedLabel(start: sessionStartDate, end: sessionEndDate)
                 .font(.system(size: 16, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(.primary)
@@ -341,10 +342,6 @@ struct AlgRecognitionTrainerView: View {
 
     private var weakItems: [AlgTrainerWeakReviewItem] {
         makeAlgTrainerWeakReviewItems(from: decodeAlgTrainerAttempts(from: attemptStore), languageCode: languageCode)
-    }
-
-    private var sessionDuration: TimeInterval {
-        max(now.timeIntervalSince(sessionStartDate), 0)
     }
 
     private var currentRecognitionDuration: TimeInterval? {
@@ -427,7 +424,7 @@ struct AlgRecognitionTrainerView: View {
         skipCount = 0
         totalAnsweredRecognitionDuration = 0
         sessionStartDate = Date()
-        now = sessionStartDate
+        sessionEndDate = nil
         questionStartDate = sessionStartDate
     }
 
@@ -554,6 +551,32 @@ struct AlgRecognitionTrainerView: View {
            let string = String(data: data, encoding: .utf8) {
             attemptStore = string
         }
+    }
+}
+
+struct AlgTrainerElapsedLabel: View {
+    let start: Date
+    let end: Date?
+    @Environment(\.scenePhase) private var scenePhase
+    #if DEBUG && os(iOS)
+    @Environment(\.appPerformanceProbe) private var performanceProbe
+    #endif
+
+    var body: some View {
+        if end == nil && scenePhase == .active {
+            TimelineView(.periodic(from: start, by: 1)) { context in
+                label(at: context.date)
+            }
+        } else {
+            label(at: end ?? .now)
+        }
+    }
+
+    private func label(at date: Date) -> Text {
+        #if DEBUG && os(iOS)
+        performanceProbe?.trainerClockBodies += 1
+        #endif
+        return Text(formatAlgTrainerSessionDuration(max(date.timeIntervalSince(start), 0)))
     }
 }
 

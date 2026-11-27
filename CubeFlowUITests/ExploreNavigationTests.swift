@@ -101,7 +101,12 @@ final class ExploreNavigationTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         open("highlights", in: app)
         XCTAssertTrue(app.navigationBars[chinese ? "发现" : "Discover"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Svalbard 2025"].waitForExistence(timeout: 5))
+        let svalbard = app.staticTexts["Svalbard 2025"].firstMatch
+        for _ in 0..<8 {
+            if svalbard.exists && svalbard.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(svalbard.isHittable, app.debugDescription)
         capture(app, "Geographic discovery north and south")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         open("competitions", in: app)

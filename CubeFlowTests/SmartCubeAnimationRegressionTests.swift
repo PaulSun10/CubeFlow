@@ -3,9 +3,104 @@ import XCTest
 import SwiftUI
 import SceneKit
 import Combine
+import simd
 @testable import CubeFlow
 
 @MainActor final class SmartCubeAnimationRegressionTests: XCTestCase {
+    func testReplayTiltUsesCameraRightAtAllFourYawQuadrantsAndReleaseKeepsYaw() throws {
+        let state = try XCTUnwrap(FewestMovesValidation.replay(scramble: "R U", solution: [])?.first)
+        let coordinator = SmartCube3DView.Coordinator()
+        let view = coordinator.makeView(owner: "camera-relative-drag")
+        defer { coordinator.stop(); view.scene = nil }
+        coordinator.update(facelets: state, stateRevision: 0, fixedView: .uf, size: 3,
+            events: nil, attemptID: nil, trusted: true, tps: 5, temporaryVerticalPeek: true,
+            appearance: .classic, plastic: .black, reflections: false, customColor: .purple)
+        let cameraRight = coordinator.debugViewingCameraTransform.columns.0
+        let axis = simd_normalize(SIMD3(cameraRight.x, cameraRight.y, cameraRight.z))
+        let cameraUp = coordinator.debugViewingCameraTransform.columns.1
+        let horizontalStep = CGFloat.pi / (2 * 0.008)
+        for quadrant in 0..<4 {
+            let baseline = coordinator.debugApplyReplayDrag(.init(x: quadrant == 0 ? 0 : horizontalStep, y: 0))
+            let pitched = coordinator.debugApplyReplayDrag(.init(x: 0, y: 48))
+            let delta = pitched * simd_inverse(baseline)
+            let expected = simd_quatf(angle: 48 * 0.008, axis: axis)
+                .act(SIMD3(cameraUp.x, cameraUp.y, cameraUp.z))
+            let actual = delta * SIMD4(cameraUp.x, cameraUp.y, cameraUp.z, 0)
+            XCTAssertLessThan(simd_distance(SIMD3(actual.x, actual.y, actual.z), expected), 0.0001,
+                              "Incorrect view-relative pitch at yaw quadrant \(quadrant)")
+            let settled = coordinator.debugFinishReplayDrag()
+            XCTAssertLessThan(simd_distance(settled.columns.2, baseline.columns.2), 0.0001)
+            XCTAssertEqual(coordinator.debugPresentation.canonical, state)
+        }
+    }
+
+    func testFMCAndOrdinaryReplayApplyTheSameVerticalSceneTransform() throws {
+        let frames = try XCTUnwrap(FewestMovesValidation.replay(scramble: "R U", solution: ["F"]))
+        let ordinary = SmartCube3DView.Coordinator()
+        let fmc = SmartCube3DView.Coordinator()
+        let ordinaryView = ordinary.makeView(owner: "replay")
+        let fmcView = fmc.makeView(owner: "fmc-replay")
+        defer { ordinary.stop(); fmc.stop(); ordinaryView.scene = nil; fmcView.scene = nil }
+        for (coordinator, request) in [(ordinary, nil), (fmc, FMCReplayRenderRequest(transition: nil))] {
+            coordinator.update(facelets: frames[0], stateRevision: 0, fixedView: .urf, size: 3,
+                events: nil, attemptID: nil, trusted: true, tps: 5, temporaryVerticalPeek: true,
+                appearance: .classic, plastic: .black, reflections: false, customColor: .purple,
+                fmcReplay: request)
+        }
+
+        let axis = SIMD4<Float>(0, 1, 0, 0)
+        let neutral = ordinary.debugApplyReplayDrag(.zero) * axis
+        for dy in [CGFloat(48), -96] {
+            let translation = CGPoint(x: 0, y: dy)
+            let reference = ordinary.debugApplyReplayDrag(translation) * axis
+            let candidate = fmc.debugApplyReplayDrag(translation) * axis
+            XCTAssertGreaterThan(abs(reference.z - neutral.z), 0.2)
+            XCTAssertEqual(reference.x, candidate.x, accuracy: 0.0001)
+            XCTAssertEqual(reference.y, candidate.y, accuracy: 0.0001)
+            XCTAssertEqual(reference.z, candidate.z, accuracy: 0.0001)
+        }
+    }
+
+    func testFMCReplayAnimatesRecordedFaceWideAndRotationTurnsAndReplacesRapidSeek() throws {
+        let owner = SmartCube3DView.Coordinator()
+        let view = owner.makeView(owner: "fmc-animation")
+        defer { owner.stop(); view.scene = nil }
+        let tokens = ["F", "Uw'", "x2"]
+        let frames = try XCTUnwrap(FewestMovesValidation.replay(scramble: "R U", solution: tokens))
+        func update(step: Int, from: Int?) {
+            let move = from.flatMap { FMCReplayTransition.make(frames: frames, tokens: tokens, from: $0, to: step) }
+            owner.update(facelets: frames[step], stateRevision: step, fixedView: .urf, size: 3,
+                         events: nil, attemptID: nil, trusted: true, tps: 5,
+                         appearance: .classic, plastic: .black, reflections: false, customColor: .purple,
+                         fmcReplay: .init(transition: move))
+        }
+        update(step: 0, from: nil)
+        for step in 1...3 {
+            update(step: step, from: step - 1)
+            let turn = try XCTUnwrap(owner.debugPresentation.current)
+            XCTAssertEqual(turn.move.layerCount, step)
+            XCTAssertEqual(owner.debugPresentation.settled, frames[step - 1])
+            owner.debugRender(at: turn.startedAt + turn.duration / 2)
+            XCTAssertGreaterThan(abs(try XCTUnwrap(owner.debugPivotAngle)), 0.1)
+            XCTAssertEqual(owner.debugPresentation.canonical, frames[step])
+            owner.debugRender(at: turn.startedAt + turn.duration + 0.01)
+            XCTAssertEqual(owner.debugPresentation.settled, frames[step])
+        }
+        // Rapid jump back then forward replaces the pending animation and uses
+        // the correct inverse/forward terminal move for each selected step.
+        update(step: 0, from: 3)
+        XCTAssertEqual(owner.debugPresentation.current?.move.turn.notation, "F'")
+        update(step: 2, from: 0)
+        let latest = try XCTUnwrap(owner.debugPresentation.current)
+        XCTAssertEqual(latest.move.layerCount, 2)
+        XCTAssertEqual(owner.debugPresentation.settled, frames[1])
+        owner.debugRender(at: latest.startedAt + latest.duration + 0.01)
+        XCTAssertEqual(owner.debugPresentation.settled, frames[2])
+        update(step: 0, from: nil)
+        XCTAssertNil(owner.debugPresentation.current, "Reduce Motion supplies a snapshot with no turn")
+        XCTAssertEqual(owner.debugPresentation.settled, frames[0])
+    }
+
     func testCaptureDistinguishesContinuousMovesFromHiddenAndEventlessResyncs() async throws {
         let diagnostics = SmartCubeDiagnostics.shared
         diagnostics.setEnabled(true); diagnostics.clearGuidance()

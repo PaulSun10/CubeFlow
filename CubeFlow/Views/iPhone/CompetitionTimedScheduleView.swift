@@ -58,14 +58,17 @@ struct CompetitionTimedScheduleView: View {
         let roomWidth: CGFloat = 174
         let width = axis + CGFloat(rooms.count) * roomWidth
         let height = header + CGFloat(clock.durationMinutes) * scale
+        let minutes = Array(stride(from: 0, through: Int(clock.durationMinutes), by: 30))
+        let labels = CompetitionScheduleTimeLabels.strings(
+            minutes.map { clock.start.addingTimeInterval(Double($0) * 60) }, language: language)
         return ScrollViewReader { reader in
             ScrollView([.horizontal, .vertical], showsIndicators: true) {
                 ZStack(alignment: .topLeading) {
                     Color(uiColor: .systemBackground)
-                    ForEach(Array(stride(from: 0, through: Int(clock.durationMinutes), by: 30)), id: \.self) { minute in
+                    ForEach(Array(minutes.enumerated()), id: \.element) { index, minute in
                         let y = header + CGFloat(minute) * scale
                         Rectangle().fill(Color.secondary.opacity(0.16)).frame(width: width - axis, height: 0.5).offset(x: axis, y: y)
-                        Text(time(clock.start.addingTimeInterval(Double(minute) * 60)))
+                        Text(labels[index])
                             .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                             .frame(width: axis - 5, alignment: .trailing).offset(y: y - 6)
                     }
@@ -124,12 +127,15 @@ struct CompetitionTimedScheduleView: View {
             }
         }
     }
-    private func time(_ date: Date) -> String {
+}
+
+enum CompetitionScheduleTimeLabels {
+    static func strings(_ dates: [Date], language: String) -> [String] {
         let formatter = DateFormatter()
         formatter.locale = appLocale(for: language)
         formatter.timeZone = CubingChinaDetailAdapter.timeZone
         formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        return dates.map { formatter.string(from: $0) }
     }
 }
 

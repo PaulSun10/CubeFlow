@@ -18,7 +18,7 @@ final class CompetitionScrollRetentionAcceptanceTests: XCTestCase {
         app.launchArguments = ["-requestedIPhoneTab", "competitions", "-appLanguage", "en",
             "-competitionCardStyle", "list", "-competition_show_top_cubers", "NO",
             "-competition_filter_status", "past", "-competition_filter_year", "all",
-            "-competition_filter_region", "all", "--competition-physical-browser"]
+            "-competition_filter_region", "all", "-cubeFlowDebugMode", "YES", "--competition-physical-browser"]
         // No owner-timing flag or command-line recording preference: the actual
         // Settings switch must enable capture after the collection already exists.
         app.launchEnvironment["CUBEFLOW_PHYSICAL_SUMMARIES"] = fixture.path
@@ -33,7 +33,7 @@ final class CompetitionScrollRetentionAcceptanceTests: XCTestCase {
             XCTAssertTrue(settings.waitForExistence(timeout: 3)); settings.tap()
             let toggle = app.switches["competition-scroll-recording"]
             if toggle.waitForExistence(timeout: 1) { return }
-            let entry = app.buttons["Competition Scroll Diagnostics"]
+            let entry = app.buttons["Scroll Capture"]
             for _ in 0..<14 {
                 if entry.exists && entry.isHittable { break }
                 app.swipeUp(velocity: .fast)

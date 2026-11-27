@@ -24,6 +24,26 @@ struct TimerScramblePrefetchTests {
         TimerScrambleGenerationPayload(context: context, scrambles: [scramble])
     }
 
+    @MainActor @Test func cancelledAdmissionDoesNotPublishOrBlockTheNextOwner() async {
+        let obsolete = context(event: .fourByFourFast)
+        let current = context(sessionID: UUID(), event: .fourByFourFast)
+        let permit = TimerScrambleWorkPermit()
+        permit.cancel()
+        #expect(!permit.allowsStarting)
+
+        TimerScrambleGenerator.generate(for: obsolete, reason: "test-obsolete", permit: permit) { _ in
+            Issue.record("A request cancelled before queue admission must not publish")
+        }
+        let delivered = await withCheckedContinuation { continuation in
+            // Both calls use the serial non-FTO queue. This delivery also drains the obsolete admission.
+            TimerScrambleGenerator.generate(for: current, reason: "test-current") { payload in
+                continuation.resume(returning: payload)
+            }
+        }
+        #expect(delivered.context == current)
+        #expect(delivered.primaryScramble != current.unavailableMessage)
+    }
+
     @Test func readyPrefetchConsumesExactlyOnce() throws {
         let context = context()
         let generated = payload("R U R'", context: context)

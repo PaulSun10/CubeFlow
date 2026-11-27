@@ -109,7 +109,7 @@ extension Session {
         return configuration
     }
 
-    func persistTimerConfiguration(
+    nonisolated func persistTimerConfiguration(
         eventRawValue: String? = nil,
         timingMethodRawValue: String? = nil
     ) {

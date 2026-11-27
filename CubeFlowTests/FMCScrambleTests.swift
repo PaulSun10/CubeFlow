@@ -6,15 +6,17 @@ import CoreData
 
 @MainActor final class FMCScrambleTests: XCTestCase {
     private let fixture = "R U2 F' L2 D B2 R2 U' F2 D2 L' B U2 R' D F L2 U B'"
-    private func assertFMC(_ scramble: String, target: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertFMC(_ scramble: String, target: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
         let tokens = scramble.split(separator: " ").map(String.init)
         XCTAssertEqual(Array(tokens.prefix(3)), ["R'", "U'", "F"], file: file, line: line)
         XCTAssertEqual(Array(tokens.suffix(3)), ["R'", "U'", "F"], file: file, line: line)
         XCTAssertLessThanOrEqual(tokens.count, 27, file: file, line: line)
         XCTAssertNotNil(SmartCubeBluetoothManager.facelets(afterApplying: scramble), file: file, line: line)
-        XCTAssertNotNil(SmartCubeBluetoothManager.facelets(afterApplying: target), file: file, line: line)
-        XCTAssertEqual(SmartCubeBluetoothManager.facelets(afterApplying: scramble),
-                       SmartCubeBluetoothManager.facelets(afterApplying: target), "The complete padded output must preserve the native sampled target", file: file, line: line)
+        if let target {
+            XCTAssertNotNil(SmartCubeBluetoothManager.facelets(afterApplying: target), file: file, line: line)
+            XCTAssertEqual(SmartCubeBluetoothManager.facelets(afterApplying: scramble),
+                           SmartCubeBluetoothManager.facelets(afterApplying: target), "The legacy re-expression must preserve its sampled target", file: file, line: line)
+        }
         let middle = Array(tokens.dropFirst(3).dropLast(3))
         if let first = middle.first?.first { XCTAssertFalse("FB".contains(first), file: file, line: line) }
         if let last = middle.last?.first { XCTAssertFalse("RL".contains(last), file: file, line: line) }
@@ -33,13 +35,12 @@ import CoreData
         flush()
     }
 
-    func testFMCUsesExactlyOneNativeThreeStateAndPreservesItUnderPadding() throws {
-        var calls: [Int] = []
-        let scramble = try XCTUnwrap(TNoodleScrambler.scramble(for: .threeFM, using: { calls.append($0); return fixture }))
-        XCTAssertEqual(calls, [1])
-        assertFMC(scramble, target: fixture)
-        XCTAssertNotEqual(scramble, "R' U' F \(fixture) R' U' F", "A mechanical wrap changes the sampled target")
-        XCTAssertEqual(TNoodleScrambler.scramble(for: .three, using: { _ in fixture }), fixture)
+    func testRustFMCGeneratesOneValidPaddedSequence() throws {
+        let scramble = try XCTUnwrap(RustScrambler.scramble(for: .threeFM))
+        assertFMC(scramble)
+        let tokens = scramble.split(separator: " ").map(String.init)
+        XCTAssertNotEqual(Array(tokens.dropFirst(3).prefix(3)), ["R'", "U'", "F"])
+        XCTAssertNotEqual(Array(tokens.dropLast(3).suffix(3)), ["R'", "U'", "F"])
     }
 
     func testDeterministicSameStateReexpressionAcrossVariedNativeTargets() throws {
@@ -54,9 +55,9 @@ import CoreData
         for text in ["", " ", "(1,0) /", "R x", "Rw U", "R R'", "R", "U2", "R3"] {
             XCTAssertNil(Min2PhaseBridge.fmcScramble(from: text), text)
         }
-        var calls: [Int] = []
-        XCTAssertNil(TNoodleScrambler.scramble(for: .threeFM, using: { calls.append($0); return "(1,0) /" }))
-        XCTAssertEqual(calls, [1])
+        var calls: [UInt32] = []
+        XCTAssertNil(RustScrambler.scramble(for: .threeFM, using: { calls.append($0); return "(1,0) /" }))
+        XCTAssertEqual(calls, [11])
     }
 
     func testConstrainedSearchHandlesEmptyAndSingleMoveMiddleStates() throws {

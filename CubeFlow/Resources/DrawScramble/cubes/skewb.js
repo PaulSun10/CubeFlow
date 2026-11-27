@@ -66,8 +66,6 @@ function parseScramble(scramble) {
 var skewbImage = (function() {
 
     var Canvas = require("canvas")
-    skewbCanvas = new Canvas.createCanvas(326.26914536239786, 283.280);
-    ctx = skewbCanvas.getContext('2d');
 
     var width = 45;
     var gap = width / 10;
@@ -143,6 +141,8 @@ var skewbImage = (function() {
     }
 
     return function(moveseq, colorsIn) {
+        skewbCanvas = new Canvas.createCanvas(326.26914536239786, 283.280);
+        ctx = skewbCanvas.getContext('2d');
         if(colorsIn === "default") {
             colors = "#fff#00f#f00#ff0#0f0#f80".match(colre);
         } else {

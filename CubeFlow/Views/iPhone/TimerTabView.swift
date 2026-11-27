@@ -4,52 +4,86 @@ import CoreData
 import Combine
 import UIKit
 @available(iOS 26.0, *)
-private struct TimerInspectionNativeExitButton: UIViewRepresentable {
+struct TimerNativeProminentAction: UIViewRepresentable {
     let title: String
     let label: String
     let tint: UIColor
     let action: () -> Void
+    var identifier = "timer-inspection-exit"
+    var fillsWidth = false
+    var minimumHeight: CGFloat = 48
+    var scrollEdge: FMCFooterScrollEdge?
+    var systemImage: String?
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> UIButton {
+    func makeUIView(context: Context) -> UIView {
         let button = UIButton(type: .system)
-        button.accessibilityIdentifier = "timer-inspection-exit"
         button.addAction(UIAction { [weak coordinator = context.coordinator] _ in
             coordinator?.action?()
         }, for: .touchUpInside)
-        updateUIView(button, context: context)
-        return button
+        context.coordinator.button = button
+        let view: UIView
+        if let scrollEdge {
+            let container = UIView()
+            container.addSubview(button)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                button.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                button.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                button.topAnchor.constraint(equalTo: container.topAnchor),
+                button.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            ])
+            scrollEdge.attachFooter(to: container)
+            view = container
+        } else {
+            view = button
+        }
+        updateUIView(view, context: context)
+        return view
     }
 
-    func updateUIView(_ button: UIButton, context: Context) {
+    func updateUIView(_ view: UIView, context: Context) {
+        guard let button = context.coordinator.button else { return }
         context.coordinator.action = action
+        button.isEnabled = isEnabled
         let direction: UISemanticContentAttribute = layoutDirection == .rightToLeft ? .forceRightToLeft : .forceLeftToRight
         if button.semanticContentAttribute != direction { button.semanticContentAttribute = direction }
         if button.tintColor != tint { button.tintColor = tint }
         if button.accessibilityLabel != label { button.accessibilityLabel = label }
-        if button.configuration?.title != title {
+        if button.accessibilityIdentifier != identifier { button.accessibilityIdentifier = identifier }
+        if button.configuration?.title != title || context.coordinator.systemImage != systemImage {
             var configuration = SessionNativeActionStyle.configuration(tint: tint)
             configuration.title = title
+            configuration.image = systemImage.flatMap { UIImage(systemName: $0) }
+            if systemImage != nil { configuration.imagePadding = 6 }
             configuration.cornerStyle = .capsule
-            configuration.buttonSize = .small
+            configuration.buttonSize = fillsWidth ? .large : .small
             configuration.contentInsets = .init(top: 5, leading: 10, bottom: 5, trailing: 10)
             configuration.titleLineBreakMode = .byWordWrapping
             button.configuration = configuration
+            context.coordinator.systemImage = systemImage
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
-        let intrinsic = uiView.intrinsicContentSize
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+        guard let button = context.coordinator.button else { return nil }
+        let intrinsic = button.intrinsicContentSize
+        if fillsWidth, let width = proposal.width {
+            return CGSize(width: width, height: max(minimumHeight, intrinsic.height))
+        }
         guard let width = proposal.width, width < intrinsic.width else { return intrinsic }
-        return CGSize(width: width, height: uiView.sizeThatFits(
+        return CGSize(width: width, height: button.sizeThatFits(
             CGSize(width: width, height: .greatestFiniteMagnitude)
         ).height)
     }
 
     final class Coordinator {
         var action: (() -> Void)?
+        weak var button: UIButton?
+        var systemImage: String?
     }
 }
 
@@ -57,6 +91,43 @@ private struct TimerInspectionNativeExitButton: UIViewRepresentable {
 
 #if os(iOS)
 private let solvesDidChangeNotification = Notification.Name("CubeFlowSolvesDidChange")
+
+private struct FMCNavigationBar: ViewModifier {
+    let visible: Bool
+
+    func body(content: Content) -> some View {
+        // Changing toolbar visibility must not recreate the live attempt editor.
+        if #available(iOS 16.0, *) {
+            content.toolbar(visible ? .visible : .hidden, for: .navigationBar)
+                .toolbarBackground(visible ? .hidden : .automatic, for: .navigationBar)
+                .navigationBarTitleDisplayMode(.inline)
+        } else {
+            content.navigationBarHidden(!visible)
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+@MainActor private final class SolvePresentationTicker: NSObject {
+    private var link: CADisplayLink?
+    private var update: (() -> Void)?
+
+    init(update: @escaping () -> Void) {
+        self.update = update
+        super.init()
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        self.link = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick() { update?() }
+
+    func invalidate() {
+        link?.invalidate()
+        link = nil
+        update = nil
+    }
+}
 
 private struct ScrambleDisplayHeightPreferenceKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
@@ -125,6 +196,7 @@ private struct PendingWeiPoCombinedStop {
 
 struct TimerTabView: View {
     let isActive: Bool
+    private let openStatisticsData: (() -> Void)?
     #if DEBUG
     private let marketingPreviewConfiguration: Binding<MarketingTimerPreviewConfiguration>?
     @Environment(\.smartCubeTimerGuidanceProbe) private var guidanceProbe
@@ -134,6 +206,7 @@ struct TimerTabView: View {
     @Environment(\.managedObjectContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.solveTimeAccuracy) private var solveTimeAccuracy
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     #if DEBUG
@@ -235,6 +308,7 @@ struct TimerTabView: View {
     @State private var isRunning = false
     @State private var timerStartDate: Date?
     @State private var displayTimer: Timer?
+    @State private var solvePresentationTicker: SolvePresentationTicker?
 
     @State private var isPressingToArm = false
     @State private var isReadyToStart = false
@@ -264,13 +338,18 @@ struct TimerTabView: View {
     @State private var manualDraft = ManualTimeDraft()
     @State private var manualReference: Double?
     @State private var scrambleRequestToken = UUID()
+    @State private var foregroundScramblePermit: TimerScrambleWorkPermit?
+    @State private var prefetchScramblePermit: TimerScrambleWorkPermit?
     @State private var scramblePrefetchSlot = TimerScramblePrefetchSlot()
     @State private var scramblePrefetchConsumptionToken: UUID?
     @State private var scramblePrefetchConsumptionRequestedAt: TimeInterval?
     @State private var mblindScrambles: [String] = []
+    @ScaledMetric(relativeTo: .title2) private var multiBlindCardCountFontSize: CGFloat = 26
+    @State private var eventAttemptLaunch: EventAttemptLaunch?
+    @State private var fmcResultPresented: Bool?
+    @State private var eventAttemptStorageError = false
     @State private var mblindScrambleCount: Int = 3
-    @State private var showingMblindSheet = false
-    @State private var showingMblindCountPicker = false
+    @State private var mblindPreparation: MultiBlindPreparation?
     @State private var mblindCountSelection: Int = 3
     @State private var showingSmartCubeDevicePicker = false
     @State private var smartCubeReadinessTracker = SmartCubeReadinessAnnouncementTracker()
@@ -279,6 +358,8 @@ struct TimerTabView: View {
     @State private var celebrationGate = TimerPBCelebrationGate()
     @State private var currentResultPB = TimerCurrentResultPBState()
     @State private var sessionStatisticsSnapshot = SessionStatisticsSnapshot.empty
+    @State private var attemptStatistics = EventAttemptStatistics(samples: [])
+    @State private var solveStatisticsScope: SolveStatisticsScope?
     @State private var solvedDayCountsSnapshot: [Date: Int] = [:]
     @State private var streakCountSnapshot: Int = 0
     @State private var longestStreakSnapshot: Int = 0
@@ -296,7 +377,7 @@ struct TimerTabView: View {
     @State private var isLocalBattleSecondRunning = false
     @State private var isLocalBattleFirstPressing = false
     @State private var isLocalBattleSecondPressing = false
-    @State private var localBattleDisplayTimer: Timer?
+    @State private var localBattleDisplayTimer: SolvePresentationTicker?
     @State private var localBattleFirstScore = 0
     @State private var localBattleSecondScore = 0
     @State private var localBattleHandicap = LocalBattleHandicap()
@@ -306,7 +387,7 @@ struct TimerTabView: View {
     @State private var localBattleSecondDisplayTime: Double?
     @State private var didScoreCurrentLocalBattleRound = false
     @State private var scrambleDisplayMeasuredHeight: CGFloat = 0
-    @State private var showingScrambleDetail = false
+    @State private var scrambleDetail: ScrambleDetailSelection?
     @State private var manualTimeEntryHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .largeTitle) private var manualDisplayHeight: CGFloat = 64
     @State private var pbObstacles: [CGRect] = []
@@ -344,8 +425,9 @@ struct TimerTabView: View {
 
     #if DEBUG
     init(isActive: Bool = true, marketingPreviewConfiguration: Binding<MarketingTimerPreviewConfiguration>? = nil,
-         guidanceController: SmartCubeGuidanceController? = nil) {
+         guidanceController: SmartCubeGuidanceController? = nil, openStatisticsData: (() -> Void)? = nil) {
         self.isActive = isActive
+        self.openStatisticsData = openStatisticsData
         self.marketingPreviewConfiguration = marketingPreviewConfiguration
         let previewConfiguration = marketingPreviewConfiguration?.wrappedValue
         _selectedEvent = State(initialValue: previewConfiguration?.event ?? .threeByThree)
@@ -354,8 +436,9 @@ struct TimerTabView: View {
         if let guidanceController { _smartCubeGuidance = StateObject(wrappedValue: guidanceController) }
     }
     #else
-    init(isActive: Bool = true) {
+    init(isActive: Bool = true, openStatisticsData: (() -> Void)? = nil) {
         self.isActive = isActive
+        self.openStatisticsData = openStatisticsData
     }
     #endif
 
@@ -394,9 +477,21 @@ struct TimerTabView: View {
         SessionTimingMethod(rawValue: enteringTimesWith) ?? .timer
     }
 
-    private var usesSmartCubeInput: Bool { selectedTimingMethod.usesSmartCube }
-    private var usesGANTimerInput: Bool { selectedTimingMethod.usesGANTimer }
-    private var usesCombinedInput: Bool { selectedTimingMethod == .smartCubeAndGAN }
+    private var usesSmartCubeInput: Bool { !usesEventAttempt && selectedTimingMethod.usesSmartCube }
+    private var usesGANTimerInput: Bool { !usesEventAttempt && selectedTimingMethod.usesGANTimer }
+    private var usesCombinedInput: Bool { !usesEventAttempt && selectedTimingMethod == .smartCubeAndGAN }
+    private var usesEventAttempt: Bool {
+        eventAttemptLaunch != nil ||
+            (localBattleMode == .solo && (selectedEvent == .threeByThreeFM || selectedEvent == .threeByThreeMBLD))
+    }
+
+    private struct EventAttemptLaunch: Identifiable {
+        let restored: EventAttemptCheckpointStore.Restored
+        let seed: [String]
+        var animateFMCStart = false
+        var id: UUID { restored.draft.id }
+        var isFMC: Bool { restored.draft.isFMC }
+    }
     private var usesWeiPo2NativeVisual: Bool {
         smartCube.connectedProtocol == .moyu && smartCube.puzzleSize == 2
     }
@@ -437,36 +532,40 @@ struct TimerTabView: View {
         )
     }
 
-    private var mblindScrambleSheet: some View {
-        CompatibleNavigationContainer {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(indexedMblindScrambles, id: \.index) { item in
-                        Text("\(item.index + 1). \(item.scramble)")
-                            .font(.system(size: 16, weight: .medium))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(24)
-            }
-            .navigationTitle(appLocalizedString("timer.mblind.sheet_title", languageCode: appLanguage))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("common.done") {
-                        showingMblindSheet = false
-                    }
-                }
+    private struct ScrambleDetailSelection: Identifiable {
+        let id = UUID()
+        let puzzleKey: String
+        let scramble: String
+    }
+
+    private enum MultiBlindPreparation: Identifiable {
+        case count
+        case list(TimerMultiBlindListSheet.Batch)
+
+        var id: String {
+            switch self {
+            case .count: "count"
+            case .list(let batch): batch.id.uuidString
             }
         }
-        .compatibleLargeSheet()
+    }
+
+    private func showCurrentScramble() {
+        guard displayedScrambleMatchesSelection, hasAssignedScramble, !usesSmartCubeInput,
+              eventAttemptLaunch == nil else { return }
+        if effectiveTimerEvent == .threeByThreeMBLD {
+            guard let batch = TimerMultiBlindListSheet.Batch(mblindScrambles) else { return }
+            mblindPreparation = .list(batch)
+        } else if let puzzleKey = scrambleDiagramPuzzleKey {
+            scrambleDetail = .init(puzzleKey: puzzleKey, scramble: currentScramble)
+        }
     }
 
     private var mblindCountPickerSheet: some View {
         CompatibleNavigationContainer {
             VStack(spacing: 16) {
                 Picker("", selection: $mblindCountSelection) {
-                    ForEach(1...50, id: \.self) { count in
+                    ForEach(EventAttemptClock.multiBlindCounts, id: \.self) { count in
                         Text(mblindCountLabel(count))
                             .tag(count)
                     }
@@ -481,7 +580,7 @@ struct TimerTabView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("common.done") {
                         mblindScrambleCount = mblindCountSelection
-                        showingMblindCountPicker = false
+                        mblindPreparation = nil
                         generateNewScramble()
                     }
                 }
@@ -581,17 +680,6 @@ struct TimerTabView: View {
             onSave: savePendingSolve,
             onCancel: discardPendingSolve
         )
-    }
-
-    private func circularGlassIconButton(systemName: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 14, weight: .semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 10)
-                .compatibleGlassFromIOS16(in: Circle())
-        }
-        .buttonStyle(.plain)
     }
 
     private var timerTextStyle: AnyShapeStyle {
@@ -882,6 +970,10 @@ struct TimerTabView: View {
     }
 
     private var scrambleDisplayText: String {
+        if usesEventAttempt && effectiveTimerEvent == .threeByThreeFM { return "" }
+        if currentScramble.isEmpty || currentScramble == "…" {
+            return currentAppLocalizedString("event_attempt.generating_single")
+        }
         if effectiveTimerEvent == .threeByThreeMBLD {
             if mblindScrambles.isEmpty {
                 return currentScramble
@@ -918,9 +1010,6 @@ struct TimerTabView: View {
         Set(solvedDayCounts.keys)
     }
 
-    private var indexedMblindScrambles: [(index: Int, scramble: String)] {
-        Array(mblindScrambles.enumerated()).map { (index: $0.offset, scramble: $0.element) }
-    }
 
     private var isTodaySolved: Bool {
         isTodaySolvedSnapshot
@@ -1022,7 +1111,11 @@ struct TimerTabView: View {
     }
 
     private var shouldHideTabBar: Bool {
-        shouldHideNonTimerContent || localBattleMode != .solo
+        shouldHideNonTimerContent || localBattleMode != .solo || eventAttemptLaunch?.isFMC == true
+    }
+
+    private var isFMCWorkspace: Bool {
+        eventAttemptLaunch?.isFMC == true || (usesEventAttempt && selectedEvent == .threeByThreeFM)
     }
 
     private var runningDisplayText: String {
@@ -1101,6 +1194,9 @@ struct TimerTabView: View {
         ZStack {
             HStack {
                 localBattleModeMenu
+                    .opacity(canAbandonSmartCubeSolve ? 0 : 1)
+                    .allowsHitTesting(!canAbandonSmartCubeSolve)
+                    .accessibilityHidden(canAbandonSmartCubeSolve)
                     .timerHeaderInteractiveRegion()
                     .zIndex(10)
 
@@ -1214,10 +1310,19 @@ struct TimerTabView: View {
                     }
 
                     if effectiveTimerEvent == .threeByThreeMBLD {
-                        circularGlassIconButton(systemName: "gearshape") {
+                        Button {
                             mblindCountSelection = mblindScrambleCount
-                            showingMblindCountPicker = true
+                            mblindPreparation = .count
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .compatibleGlassFromIOS16(in: Circle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(currentAppLocalizedString("timer.mblind.count_title"))
+                        .accessibilityIdentifier("timer-mbld-count")
                         .timerHeaderInteractiveRegion()
                     }
                 }
@@ -1297,11 +1402,14 @@ struct TimerTabView: View {
         let safeMaxHeight = TimerArrangementLayout.nonnegativeFinite(maxHeight)
         Group {
             if resolvedScrambleDisplayMode == .shrinkFont && !usesSmartCubeInput {
-                if effectiveTimerEvent == .threeByThreeMBLD, mblindScrambles.count > 3 {
-                    Button { showingMblindSheet = true } label: { fittingScrambleText }
+                if effectiveTimerEvent == .threeByThreeMBLD {
+                    Button(action: showCurrentScramble) { fittingScrambleText }
                         .buttonStyle(.plain)
+                        .timerHeaderInteractiveRegion()
+                        .accessibilityIdentifier("timer-mbld-scrambles")
                 } else {
                     fittingScrambleText
+                        .onTapGesture(perform: showCurrentScramble)
                 }
             } else {
                 ScrollView(.vertical, showsIndicators: resolvedScrambleDisplayMode == .scroll) {
@@ -1347,7 +1455,6 @@ struct TimerTabView: View {
                 }
                 #endif
                 .contentShape(Rectangle())
-                .onTapGesture { showingScrambleDetail = true }
                 .timerHeaderInteractiveRegion()
                 .accessibilityIdentifier("timer-scramble-control")
         }
@@ -1355,19 +1462,18 @@ struct TimerTabView: View {
 
     @ViewBuilder
     private var scrambleDisplayButton: some View {
-        if effectiveTimerEvent == .threeByThreeMBLD, mblindScrambles.count > 3 {
-            Button {
-                showingMblindSheet = true
-            } label: {
+        if usesEventAttempt && effectiveTimerEvent == .threeByThreeFM {
+            EmptyView()
+        } else if effectiveTimerEvent == .threeByThreeMBLD {
+            Button(action: showCurrentScramble) {
                 scrambleDisplayLabel
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("timer-mbld-scrambles")
         } else {
             scrambleDisplayLabel
                 .contentShape(Rectangle())
-                .onTapGesture {
-                    if !usesSmartCubeInput { showingScrambleDetail = true }
-                }
+                .onTapGesture(perform: showCurrentScramble)
         }
     }
 
@@ -1384,7 +1490,6 @@ struct TimerTabView: View {
                     timerTextStyle: timerTextStyle,
                     scrambleTextStyle: scrambleTextStyle,
                     formatDisplayedTime: formatDisplayedTime,
-                    generateScramble: { preferredScramble(for: selectedEvent) },
                     onExit: { setLocalBattleMode(.solo) }
                 )
             } else {
@@ -1432,79 +1537,88 @@ struct TimerTabView: View {
     var body: some View {
         CompatibleNavigationContainer {
             ZStack {
-                timerBackgroundView
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard enteringTimesWith == "typing", isTypingFieldFocused else { return }
-                        isTypingFieldFocused = false
-                    }
-
-                if localBattleMode == .solo && canRestartSmartCubeInspection {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: restartSmartCubeInspection)
-                        .accessibilityHidden(true)
-                }
-
-                if localBattleMode == .solo {
-                    if usesInlineManualKeypad {
-                        manualKeypadLayer
-                            .ignoresSafeArea(.keyboard, edges: .bottom)
-                    } else if enteringTimesWith != "timer" || usesSmartCubeInput {
-                        soloTimerContent()
-                            .ignoresSafeArea(.keyboard, edges: .bottom)
-                    }
+                if isFMCWorkspace {
+                    fmcWorkspace
                 } else {
-                    localBattleContent
-                }
-
-                if localBattleMode == .solo {
-                    if enteringTimesWith == "typing" && !usesInlineManualKeypad {
-                        GeometryReader { proxy in
-                            let containerSize = TimerArrangementLayout.sanitizedSize(proxy.size)
-                            let contentWidth = TimerArrangementLayout.contentWidth(
-                                containerWidth: containerSize.width,
-                                horizontalInsets: 48,
-                                maximum: 420
-                            )
-                                manualTimeEntryContent()
-                                    .frame(width: contentWidth)
-                                    .position(x: containerSize.width / 2,
-                                              y: manualTimeEntryTop(in: proxy) + manualTimeEntryHeight / 2)
-                        }
-                        .ignoresSafeArea(.keyboard, edges: .bottom)
-                    } else if !usesInlineManualKeypad {
-                        timerArrangementCenterLayer
-                        .allowsHitTesting(usesSmartCubeInput)
+                    timerBackgroundView
                         .ignoresSafeArea()
-                    }
-                }
-
-                if localBattleMode == .solo && enteringTimesWith == "timer" {
-                    Color.clear
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
-                        .gesture(startTimerGesture)
-                }
+                        .onTapGesture {
+                            guard enteringTimesWith == "typing", isTypingFieldFocused else { return }
+                            isTypingFieldFocused = false
+                        }
 
-                if localBattleMode == .solo && !shouldHideNonTimerContent {
-                    timerArrangementBottomLayer
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
-                }
+                    if localBattleMode == .solo && canRestartSmartCubeInspection {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture(perform: restartSmartCubeInspection)
+                            .accessibilityHidden(true)
+                    }
 
-                if localBattleMode == .solo && showsGANResultPopup {
-                    Color.black.opacity(0.18)
-                        .ignoresSafeArea()
-                        .transition(.opacity)
+                    if localBattleMode == .solo {
+                        if usesEventAttempt {
+                            soloTimerContent()
+                        } else if usesInlineManualKeypad {
+                            manualKeypadLayer
+                                .ignoresSafeArea(.keyboard, edges: .bottom)
+                        } else if enteringTimesWith != "timer" || usesSmartCubeInput {
+                            soloTimerContent()
+                                .ignoresSafeArea(.keyboard, edges: .bottom)
+                        }
+                    } else {
+                        localBattleContent
+                    }
 
-                    ganResultPopup
-                        .padding(.horizontal, 24)
-                        .transition(.scale(scale: 0.96).combined(with: .opacity))
+                    if usesEventAttempt {
+                        Button(currentAppLocalizedString("event_attempt.start"), action: openEventAttempt)
+                            .buttonStyle(.borderedProminent)
+                    } else if localBattleMode == .solo {
+                        if enteringTimesWith == "typing" && !usesInlineManualKeypad {
+                            GeometryReader { proxy in
+                                let containerSize = TimerArrangementLayout.sanitizedSize(proxy.size)
+                                let contentWidth = TimerArrangementLayout.contentWidth(
+                                    containerWidth: containerSize.width,
+                                    horizontalInsets: 48,
+                                    maximum: 420
+                                )
+                                    manualTimeEntryContent()
+                                        .frame(width: contentWidth)
+                                        .position(x: containerSize.width / 2,
+                                                  y: manualTimeEntryTop(in: proxy) + manualTimeEntryHeight / 2)
+                            }
+                            .ignoresSafeArea(.keyboard, edges: .bottom)
+                        } else if !usesInlineManualKeypad {
+                            timerArrangementCenterLayer
+                            .allowsHitTesting(usesSmartCubeInput)
+                            .ignoresSafeArea()
+                        }
+                    }
+
+                    if localBattleMode == .solo && enteringTimesWith == "timer" && !usesEventAttempt {
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .gesture(startTimerGesture)
+                    }
+
+                    if localBattleMode == .solo && !shouldHideNonTimerContent {
+                        timerArrangementBottomLayer
+                        .ignoresSafeArea(.keyboard, edges: .bottom)
+                    }
+
+                    if localBattleMode == .solo && showsGANResultPopup {
+                        Color.black.opacity(0.18)
+                            .ignoresSafeArea()
+                            .transition(.opacity)
+
+                        ganResultPopup
+                            .padding(.horizontal, 24)
+                            .transition(.scale(scale: 0.96).combined(with: .opacity))
+                    }
                 }
             }
             .overlayPreferenceValue(TimerExclusionAnchorPreferenceKey.self) { anchor in
-                if localBattleMode == .solo && enteringTimesWith == "timer" && !usesSmartCubeInput {
+                if localBattleMode == .solo && enteringTimesWith == "timer" && !usesSmartCubeInput && !usesEventAttempt {
                     GeometryReader { root in
                         if let anchor {
                             let top = root[anchor].minY
@@ -1548,6 +1662,13 @@ struct TimerTabView: View {
                         .ignoresSafeArea().allowsHitTesting(false)
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                if canAbandonSmartCubeSolve {
+                    smartCubeSolveExit
+                        .padding(.bottom, TimerArrangementLayout.outerInset)
+                        .padding(.horizontal, TimerArrangementLayout.timerContentHorizontalInset)
+                }
+            }
             .overlayPreferenceValue(TimerExclusionAnchorPreferenceKey.self, inspectionExitLayer)
             .coordinateSpace(name: TimerLayoutCoordinateSpace.name)
             #if DEBUG
@@ -1561,11 +1682,18 @@ struct TimerTabView: View {
             .onChange(of: isRunning) { running in if running { showingSmartCubeManagement = false } }
             .onChange(of: isInspecting) { inspecting in if inspecting { showingSmartCubeManagement = false } }
             .onChange(of: usesSmartCubeInput) { enabled in if !enabled { showingSmartCubeManagement = false } }
-            .fullScreenCover(isPresented: $showingScrambleDetail) {
-                if let scrambleDiagramPuzzleKey {
-                    ScrambleDiagramSheet(title: "timer.scramble_diagram", puzzleKey: scrambleDiagramPuzzleKey,
-                        scramble: currentScramble, exportAppearance: timerScrambleExportAppearance)
-                }
+            .fullScreenCover(item: $scrambleDetail) { detail in
+                ScrambleDiagramSheet(title: "timer.scramble_diagram", puzzleKey: detail.puzzleKey,
+                    scramble: detail.scramble, exportAppearance: timerScrambleExportAppearance)
+            }
+            .fullScreenCover(item: Binding(get: {
+                eventAttemptLaunch.flatMap { $0.isFMC ? nil : $0 }
+            }, set: { if $0 == nil, eventAttemptLaunch?.isFMC == false { eventAttemptLaunch = nil } })) { launch in
+                eventAttemptEditor(launch)
+            }
+            .task { restoreEventAttempt() }
+            .alert(currentAppLocalizedString("event_attempt.unavailable"), isPresented: $eventAttemptStorageError) {
+                Button(currentAppLocalizedString("common.done"), role: .cancel) {}
             }
             .onPreferenceChange(TimerPBObstacleKey.self) { pbObstacles = $0 }
             .onPreferenceChange(TimerPBBannerHeightKey.self) { pbBannerHeight = $0 }
@@ -1615,11 +1743,13 @@ struct TimerTabView: View {
                     resumeVisibleSmartCubeGuidance()
                 }
                 if isRunning || isInspecting { startDisplayTimer() }
+                if isLocalBattleFirstRunning || isLocalBattleSecondRunning { startLocalBattleDisplayTimerIfNeeded() }
                 #if DEBUG
                 battleProbe?.appearanceCount += 1
                 #endif
             }
-            .compatibleNavigationBarHidden()
+            .modifier(FMCNavigationBar(visible: eventAttemptLaunch?.isFMC == true &&
+                (fmcResultPresented ?? (eventAttemptLaunch?.restored.draft.phase == .result))))
         }
         .compatibleTabBarVisibility(hidden: shouldHideTabBar)
     .task {
@@ -1679,7 +1809,7 @@ struct TimerTabView: View {
             cardEntryProbe?.openTimer = openSmartCubeManagement
             guidanceProbe?.prepare = { scramble in
                 invalidateScramblePrefetch()
-                scrambleRequestToken = UUID()
+                replaceScrambleRequestToken()
                 currentScramble = scramble
                 displayedScrambleContext = scrambleGenerationContext
                 scrambleNeedsReplacement = false
@@ -1689,7 +1819,8 @@ struct TimerTabView: View {
                 .init(scramble: currentScramble, sessionID: selectedSession?.id, event: effectiveTimerEvent,
                       assignment: activeSolveAssignment, progress: smartCubeScrambleProgress, recovery: smartCubeRecoveryState,
                       request: smartCubeGuidance.currentRequest, identity: smartCubeScrambleEpoch.currentRecoveryIdentity,
-                      diagram: currentCardsDiagram, prefetchIsReady: scramblePrefetchSlot.payload != nil)
+                      diagram: currentCardsDiagram, prefetchIsReady: scramblePrefetchSlot.payload != nil,
+                      bottomCardFrames: pbObstacles)
             }
             guidanceProbe?.next = { generateNewScramble() }
             guidanceProbe?.start = { startTimer() }
@@ -1697,11 +1828,14 @@ struct TimerTabView: View {
             guidanceProbe?.restartInspection = restartSmartCubeInspection
             guidanceProbe?.inspection = { (isInspecting, canRestartSmartCubeInspection, isRunning) }
             guidanceProbe?.finish = { seconds in
-                elapsedSeconds = seconds
-                stopTimerAndSave()
+                let stoppedAt = (timerStartDate ?? .now).addingTimeInterval(seconds)
+                stopTimerAndSave(at: stoppedAt)
                 savePendingSolve(as: .solved)
             }
-            guidanceProbe?.stop = { seconds in elapsedSeconds = seconds; stopTimerAndSave() }
+            guidanceProbe?.stop = { seconds in
+                let stoppedAt = (timerStartDate ?? .now).addingTimeInterval(seconds)
+                stopTimerAndSave(at: stoppedAt)
+            }
             guidanceProbe?.save = { savePendingSolve(as: .solved) }
             guidanceProbe?.selectEvent = { selectedEvent = $0 }
             if let progress = smartCubeScrambleProgress, let facelets = smartCube.facelets {
@@ -1720,10 +1854,11 @@ struct TimerTabView: View {
             localBattleDevices.setEnabled(false)
             celebrationID = nil
             invalidateScramblePrefetch()
-            scrambleRequestToken = UUID()
+            replaceScrambleRequestToken()
             if usesSmartCubeInput {
                 displayTimer?.invalidate()
                 displayTimer = nil
+                invalidateSolvePresentation()
             } else {
                 invalidateTimer()
             }
@@ -1810,19 +1945,36 @@ struct TimerTabView: View {
             celebrationID = nil
             if usesSmartCubeInput { cacheSmartCubePresentation() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            invalidateSolvePresentation()
+            invalidateLocalBattleTimer()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             smartCubeGuidanceInForeground = true
-            guard usesSmartCubeInput else { return }
-            consumePendingSmartCubeUpdates()
-            updateSmartCubeConnectionReadiness()
-            resumeVisibleSmartCubeGuidance()
-            if isRunning || isInspecting { startDisplayTimer() }
+            if usesSmartCubeInput {
+                consumePendingSmartCubeUpdates()
+                updateSmartCubeConnectionReadiness()
+                resumeVisibleSmartCubeGuidance()
+                if isInspecting { startDisplayTimer() }
+            }
+            if isRunning { startSolvePresentationIfNeeded() }
+            if isLocalBattleFirstRunning || isLocalBattleSecondRunning { startLocalBattleDisplayTimerIfNeeded() }
         }
         .onChange(of: isActive) { active in
             if active {
                 if solveSnapshotsNeedRefresh { refreshSolveSnapshots() }
                 resumeVisibleSmartCubeGuidance()
-            } else { cancelSmartCubeRecoveryTask() }
+                if isRunning { startSolvePresentationIfNeeded() }
+                if isLocalBattleFirstRunning || isLocalBattleSecondRunning { startLocalBattleDisplayTimerIfNeeded() }
+            } else {
+                cancelSmartCubeRecoveryTask()
+                invalidateSolvePresentation()
+                invalidateLocalBattleTimer()
+            }
+        }
+        .onChange(of: timerUpdatingMode) { _ in
+            invalidateSolvePresentation()
+            if isRunning { startSolvePresentationIfNeeded() }
         }
         .onReceive(smartCube.canonicalEvents) { event in
             consumeSmartCubeEvent(event)
@@ -1901,14 +2053,14 @@ struct TimerTabView: View {
             currentResultPB.timingDidBegin()
             celebrationID = nil
             invalidateScramblePrefetch()
-            scrambleRequestToken = UUID()
+            replaceScrambleRequestToken()
             let previousEvent = selectedEvent
             _ = synchronizeSelectedSession(idRawValue: newSessionID)
             if selectedEvent == previousEvent { generateNewScramble() }
         }
         .onChange(of: sessions.count) { _ in
             invalidateScramblePrefetch()
-            scrambleRequestToken = UUID()
+            replaceScrambleRequestToken()
             _ = synchronizeSelectedSession(idRawValue: selectedSessionID)
             scheduleScramblePrefetch(for: scrambleGenerationContext)
         }
@@ -1954,11 +2106,11 @@ struct TimerTabView: View {
                 numeralPreferences: numeralPreferencesSnapshot
             ))
         }
-        .sheet(isPresented: $showingMblindSheet) {
-            mblindScrambleSheet
-        }
-        .sheet(isPresented: $showingMblindCountPicker) {
-            mblindCountPickerSheet
+        .sheet(item: $mblindPreparation) { preparation in
+            switch preparation {
+            case .count: mblindCountPickerSheet
+            case .list(let batch): TimerMultiBlindListSheet(batch: batch)
+            }
         }
         .sheet(isPresented: $showingSmartCubeDevicePicker) {
             SmartCubeDevicePickerView(
@@ -2087,7 +2239,7 @@ struct TimerTabView: View {
     }
 
     private func startInspection() {
-        guard !isRunning, !isInspecting else { return }
+        guard !usesEventAttempt, !isRunning, !isInspecting else { return }
 
         inspectionElapsed = 0
         inspectionStartDate = .now
@@ -2117,11 +2269,11 @@ struct TimerTabView: View {
     }
 
     private func startTimer() {
-        guard !usesCombinedInput, !isRunning, pendingSolveTime == nil,
+        guard !usesEventAttempt, !usesCombinedInput, !isRunning, pendingSolveTime == nil,
               let assignment = currentSolveAssignment else { return }
         activeSolveAssignment = assignment
         pendingSolveScramble = assignment.scramble
-        scrambleRequestToken = UUID()
+        replaceScrambleRequestToken()
 
         if isInspecting {
             currentSolveInspectionPenalty = inspectionPenalty(for: inspectionStartDate.map { max(0, Date().timeIntervalSince($0)) } ?? inspectionElapsed)
@@ -2137,9 +2289,13 @@ struct TimerTabView: View {
         startDisplayTimer()
     }
 
-    private func stopTimerAndSave() {
+    private func stopTimerAndSave(at stoppedAt: Date = .now) {
         guard isRunning else { return }
 
+        // A rendering tick is not the timing source for the stop event.
+        if let timerStartDate, !usesGANTimerInput && !usesSmartCubeInput {
+            elapsedSeconds = max(0, stoppedAt.timeIntervalSince(timerStartDate))
+        }
         invalidateTimer()
         isRunning = false
         isPressingToArm = false
@@ -2592,7 +2748,7 @@ struct TimerTabView: View {
         guard let assignment = currentSolveAssignment else { smartCubeSolveLifecycle.reset(); return }
         activeSolveAssignment = assignment
         pendingSolveScramble = assignment.scramble
-        scrambleRequestToken = UUID()
+        replaceScrambleRequestToken()
         #if DEBUG
         SmartCubeDiagnostics.shared.begin(startMove)
         #endif
@@ -2962,6 +3118,23 @@ struct TimerTabView: View {
         generateNewScramble()
     }
 
+    private var canAbandonSmartCubeSolve: Bool {
+        localBattleMode == .solo && isRunning && usesSmartCubeInput && !usesCombinedInput
+            && smartCubeSolveStartMove != nil && activeSolveAssignment?.event == .threeByThree
+    }
+
+    private func abandonSmartCubeSolve() {
+        guard canAbandonSmartCubeSolve else { return }
+        invalidateTimer()
+        isRunning = false
+        elapsedSeconds = 0
+        isPressingToArm = false
+        isReadyToStart = false
+        discardPendingSolve()
+        // Establish a fresh move baseline and reconcile from live facelets, not the old target state.
+        prepareSmartCubeScrambleTarget()
+    }
+
     private func resetSmartCubeTimerState() {
         cancelSmartCubeRecovery()
         SmartCubeTimerPresentationStore.shared.clear()
@@ -3010,7 +3183,7 @@ struct TimerTabView: View {
             if !isRunning {
                 activeSolveAssignment = currentSolveAssignment
                 pendingSolveScramble = activeSolveAssignment?.scramble
-                scrambleRequestToken = UUID()
+                replaceScrambleRequestToken()
             }
             if isInspecting {
                 currentSolveInspectionPenalty = inspectionPenalty(for: inspectionStartDate.map { max(0, Date().timeIntervalSince($0)) } ?? inspectionElapsed)
@@ -3116,7 +3289,7 @@ struct TimerTabView: View {
         reconstructionCapture.start(initialFacelets: initialFacelets, at: startedAt)
         activeSolveAssignment = currentSolveAssignment
         pendingSolveScramble = activeSolveAssignment?.scramble ?? scrambleToSave
-        scrambleRequestToken = UUID()
+        replaceScrambleRequestToken()
 
         if isInspecting {
             currentSolveInspectionPenalty = inspectionPenalty(for: inspectionStartDate.map { max(0, startedAt.timeIntervalSince($0)) } ?? inspectionElapsed)
@@ -3305,12 +3478,19 @@ struct TimerTabView: View {
     private func invalidateTimer() {
         displayTimer?.invalidate()
         displayTimer = nil
+        invalidateSolvePresentation()
         timerStartDate = nil
         inspectionStartDate = nil
     }
 
     private func startDisplayTimer() {
         displayTimer?.invalidate()
+        displayTimer = nil
+        invalidateSolvePresentation()
+        guard isInspecting else {
+            startSolvePresentationIfNeeded()
+            return
+        }
         let timer = Timer.scheduledTimer(withTimeInterval: timerTickInterval, repeats: true) { _ in
             if let inspectionStartDate, isInspecting {
                 let elapsed = max(0, Date().timeIntervalSince(inspectionStartDate))
@@ -3329,12 +3509,6 @@ struct TimerTabView: View {
                     displayTimer = nil
                 }
             }
-            if usesGANTimerInput, isRunning {
-                ganDisplayRefreshDate = .now
-            }
-            if let timerStartDate, isRunning {
-                elapsedSeconds = Date().timeIntervalSince(timerStartDate)
-            }
             if !isRunning && !isInspecting {
                 displayTimer?.invalidate()
                 displayTimer = nil
@@ -3342,6 +3516,29 @@ struct TimerTabView: View {
         }
         RunLoop.main.add(timer, forMode: .common)
         displayTimer = timer
+    }
+
+    private func startSolvePresentationIfNeeded() {
+        guard solvePresentationTicker == nil, isActive, isRunning, !isInspecting,
+              UIApplication.shared.applicationState != .background,
+              usesGANTimerInput || (timerUpdatingMode != "off" && timerUpdatingMode != "inspectionOnly") else { return }
+        solvePresentationTicker = SolvePresentationTicker {
+            guard isRunning else {
+                invalidateSolvePresentation()
+                return
+            }
+            #if DEBUG
+            performanceProbe?.timerDisplayTicks += 1
+            #endif
+            let now = Date()
+            if usesGANTimerInput { ganDisplayRefreshDate = now }
+            if let timerStartDate { elapsedSeconds = now.timeIntervalSince(timerStartDate) }
+        }
+    }
+
+    private func invalidateSolvePresentation() {
+        solvePresentationTicker?.invalidate()
+        solvePresentationTicker = nil
     }
 
     private func setLocalBattleMode(_ mode: LocalBattleMode) {
@@ -3736,22 +3933,25 @@ struct TimerTabView: View {
     }
 
     private func startLocalBattleDisplayTimerIfNeeded() {
-        guard localBattleDisplayTimer == nil else { return }
+        guard localBattleDisplayTimer == nil, isActive,
+              UIApplication.shared.applicationState != .background else { return }
 
-        let timer = Timer.scheduledTimer(withTimeInterval: timerTickInterval, repeats: true) { _ in
+        localBattleDisplayTimer = SolvePresentationTicker {
+            #if DEBUG
+            performanceProbe?.battleDisplayTicks += 1
+            #endif
+            let now = Date()
             if let localBattleFirstStartDate, isLocalBattleFirstRunning {
-                localBattleFirstElapsed = Date().timeIntervalSince(localBattleFirstStartDate)
+                localBattleFirstElapsed = now.timeIntervalSince(localBattleFirstStartDate)
             }
             if let localBattleSecondStartDate, isLocalBattleSecondRunning {
-                localBattleSecondElapsed = Date().timeIntervalSince(localBattleSecondStartDate)
+                localBattleSecondElapsed = now.timeIntervalSince(localBattleSecondStartDate)
             }
             if !isLocalBattleFirstRunning && !isLocalBattleSecondRunning {
                 localBattleDisplayTimer?.invalidate()
                 localBattleDisplayTimer = nil
             }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        localBattleDisplayTimer = timer
     }
 
     private func invalidateLocalBattleTimer() {
@@ -3764,11 +3964,37 @@ struct TimerTabView: View {
     }
 
     private var statisticsDisplayItems: [TimerStatisticDisplayItem] {
-        selectedTimerStatistics.map(statisticDisplayItem(for:))
+        effectiveTimerEvent.usesTypedAttemptStatistics
+            ? attemptStatisticDisplayItems : selectedTimerStatistics.map(statisticDisplayItem(for:))
     }
 
     private var cardStatisticsDisplayItems: [TimerStatisticDisplayItem] {
-        resolvedCardsStatisticsConfiguration.positionedMetrics.map(statisticDisplayItem(for:))
+        effectiveTimerEvent.usesTypedAttemptStatistics
+            ? attemptStatisticDisplayItems : resolvedCardsStatisticsConfiguration.positionedMetrics.map(statisticDisplayItem(for:))
+    }
+
+    private var currentSolveStatisticsScope: SolveStatisticsScope? {
+        selectedSession.map { .init(sessionID: $0.id, event: effectiveTimerEvent) }
+    }
+
+    private var attemptStatisticDisplayItems: [TimerStatisticDisplayItem] {
+        let stats = solveStatisticsScope == currentSolveStatisticsScope ? attemptStatistics : .init(samples: [])
+        if effectiveTimerEvent == .threeByThreeFM {
+            return [
+                .init(metric: .best, title: currentAppLocalizedString("common.best"),
+                      value: stats.bestFMC?.summary() ?? "–"),
+                .init(metric: .mo3, title: currentAppLocalizedString("data.mo3"),
+                      value: stats.fmcMeanText ?? "–")
+            ]
+        }
+        let best = stats.bestMultiBlind
+        return [
+            .init(metric: .best, title: currentAppLocalizedString("common.best"), value: best?.summary() ?? "–"),
+            .init(metric: .solveCount, title: currentAppLocalizedString("event_attempt.points"),
+                  value: best?.points.map { NumeralPresentation.formatInteger($0) } ?? "–"),
+            .init(metric: .mean, title: currentAppLocalizedString("event_attempt.scored_time"),
+                  value: best.map { SolveMetrics.formatTime($0.officialMultiBlindTime, decimals: 0) } ?? "–")
+        ]
     }
 
     private var averageDisplayView: some View {
@@ -3791,6 +4017,7 @@ struct TimerTabView: View {
     }
 
     private func statisticDisplayItem(for metric: TimerStatisticMetric) -> TimerStatisticDisplayItem {
+        let snapshot = solveStatisticsScope == currentSolveStatisticsScope ? sessionStatisticsSnapshot : .empty
         let presentation: (value: String, isAvailable: Bool)
         #if DEBUG
         if let previewValue = marketingPreviewStatisticValue(for: metric) {
@@ -3809,23 +4036,23 @@ struct TimerTabView: View {
         #endif
         switch metric {
         case .mean:
-            presentation = formattedAveragePresentation(sessionStatisticsSnapshot.mean)
+            presentation = formattedAveragePresentation(snapshot.mean)
         case .best:
-            presentation = formattedAveragePresentation(sessionStatisticsSnapshot.best)
+            presentation = formattedAveragePresentation(snapshot.best)
         case .mo3:
-            presentation = formattedAveragePresentation(sessionStatisticsSnapshot.currentAverage(for: .mo3))
+            presentation = formattedAveragePresentation(snapshot.currentAverage(for: .mo3))
         case .ao5:
-            presentation = formattedAveragePresentation(sessionStatisticsSnapshot.currentAverage(for: .ao5))
+            presentation = formattedAveragePresentation(snapshot.currentAverage(for: .ao5))
         case .ao12:
-            presentation = formattedAveragePresentation(sessionStatisticsSnapshot.currentAverage(for: .ao12))
+            presentation = formattedAveragePresentation(snapshot.currentAverage(for: .ao12))
         case .ao50:
-            presentation = formattedAveragePresentation(sessionStatisticsSnapshot.currentAverage(for: .ao50))
+            presentation = formattedAveragePresentation(snapshot.currentAverage(for: .ao50))
         case .ao100:
-            presentation = formattedAveragePresentation(sessionStatisticsSnapshot.currentAverage(for: .ao100))
+            presentation = formattedAveragePresentation(snapshot.currentAverage(for: .ao100))
         case .solveCount:
             presentation = (
                 NumeralPresentation.formatInteger(
-                    sessionStatisticsSnapshot.solveCount,
+                    snapshot.solveCount,
                     scope: .statistics,
                     preferences: numeralPreferencesSnapshot
                 ),
@@ -3842,7 +4069,7 @@ struct TimerTabView: View {
             ),
             value: presentation.value,
             isAvailable: presentation.isAvailable,
-            isPersonalBest: timerPBState.metrics.contains(metric.rawValue)
+            isPersonalBest: solveStatisticsScope == currentSolveStatisticsScope && timerPBState.metrics.contains(metric.rawValue)
         )
     }
 
@@ -3908,7 +4135,7 @@ struct TimerTabView: View {
     }
 
     private static let inspectionExitDiameter: CGFloat = 44
-    private static let inspectionCornerExitDiameter: CGFloat = 48
+    private static let inspectionCornerExitDiameter = CircularDismissalMetrics.corner.diameter
 
     @ViewBuilder
     private func inspectionExitLayer(_ anchor: Anchor<CGRect>?) -> some View {
@@ -3972,25 +4199,36 @@ struct TimerTabView: View {
     }
 
     private func cornerInspectionExit(inset: CGFloat) -> some View {
-        Button(action: cancelInspection) {
+        circularTimerExit(action: cancelInspection)
+            .accessibilityLabel(Text("timer.inspection.exit_accessibility"))
+            .accessibilityIdentifier("timer-inspection-exit")
+            .padding(inset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: layoutDirection == .rightToLeft ? .bottomTrailing : .bottomLeading)
+    }
+
+    private var smartCubeSolveExit: some View {
+        circularTimerExit(action: abandonSmartCubeSolve)
+            .accessibilityLabel(Text("common.cancel"))
+            .accessibilityHint(Text("common.solve"))
+            .accessibilityIdentifier("timer-smart-cube-solve-exit")
+    }
+
+    private func circularTimerExit(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Image(systemName: "xmark")
-                .font(.system(size: 22, weight: .medium))
+                .font(.system(size: CircularDismissalMetrics.corner.glyph, weight: .medium))
                 .frame(width: Self.inspectionCornerExitDiameter, height: Self.inspectionCornerExitDiameter)
                 .contentShape(Circle())
                 .compatibleGlass(in: Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text("timer.inspection.exit_accessibility"))
-        .accessibilityIdentifier("timer-inspection-exit")
-        .padding(inset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity,
-               alignment: layoutDirection == .rightToLeft ? .bottomTrailing : .bottomLeading)
     }
 
     private var inspectionExitCapsule: some View {
         Group {
             if #available(iOS 26.0, *) {
-                TimerInspectionNativeExitButton(
+                TimerNativeProminentAction(
                     title: appLocalizedString("timer.inspection.exit", languageCode: appLanguage),
                     label: appLocalizedString("timer.inspection.exit_accessibility", languageCode: appLanguage),
                     tint: UIColor(Color.accentColor),
@@ -4333,30 +4571,97 @@ struct TimerTabView: View {
 
         return ZStack {
             if effectiveTimerPresentation.showsStatistics {
-                TimerCardStatisticsView(
-                    items: cardStatisticsDisplayItems,
-                    layout: resolvedCardsStatisticsConfiguration.layout,
-                    appearance: averageTextAppearance,
-                    fontDesign: resolvedAverageTextFontDesign,
-                    fontStyle: resolvedAverageTextFontStyle,
-                    preferredFontSize: resolvedAverageTextFontSize
-                )
-                .padding(TimerArrangementLayout.cardContentInset)
-                .frame(width: statisticsFrame.width, height: statisticsFrame.height)
-                .compatibleGlassFromIOS16(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                // Read-only statistics (including their glass) must not consume Timer touches.
-                .allowsHitTesting(enteringTimesWith != "timer")
-                .timerPBObstacle()
-                .position(x: statisticsFrame.midX, y: statisticsFrame.midY)
+                cardsStatisticsSurface(frame: statisticsFrame)
+                    .compatibleGlassFromIOS16(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .allowsHitTesting(canOpenStatisticsFromCard || enteringTimesWith != "timer")
+                    .timerPBObstacle()
+                    .position(x: statisticsFrame.midX, y: statisticsFrame.midY)
             }
 
             if effectiveTimerPresentation.showsScrambleDiagram {
-                arrangedDiagram(width: min(diagramWidth, CGFloat(resolvedDrawScrambleFloatingSize)))
+                // Give the glass a concrete host even while the diagram branch is empty.
+                ZStack {
+                    if effectiveTimerEvent == .threeByThreeMBLD {
+                        if displayedScrambleMatchesSelection, hasAssignedScramble, !mblindScrambles.isEmpty {
+                            multiBlindCardContent(in: diagramFrame.size)
+                        }
+                    } else if effectiveTimerEvent == .threeByThreeFM {
+                        attemptEventCardContent(in: diagramFrame.size, event: .threeByThreeFM, count: nil)
+                    } else {
+                        arrangedDiagram(width: min(diagramWidth, CGFloat(resolvedDrawScrambleFloatingSize)))
+                    }
+                }
                     .frame(width: diagramFrame.width, height: diagramFrame.height)
                     .compatibleGlassFromIOS16(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .timerPBObstacle()
                     .position(x: diagramFrame.midX, y: diagramFrame.midY)
             }
+        }
+    }
+
+    private func multiBlindCardContent(in size: CGSize) -> some View {
+        attemptEventCardContent(in: size, event: .threeByThreeMBLD, count: mblindScrambles.count)
+    }
+
+    private func attemptEventCardContent(in size: CGSize, event: PuzzleEvent, count: Int?) -> some View {
+        let iconSize = min(48, size.width * 0.24, size.height * 0.62)
+        return HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let count {
+                    Text(NumeralPresentation.formatInteger(
+                        count, scope: .timer, preferences: numeralPreferencesSnapshot
+                    ))
+                    .font(.system(size: multiBlindCardCountFontSize, weight: .semibold).monospacedDigit())
+                } else {
+                    Text(verbatim: "FMC").font(.system(size: multiBlindCardCountFontSize, weight: .semibold))
+                }
+                Text(currentAppLocalizedString(count == nil ? "event_attempt.fmc" : "timer.mblind.sheet_title"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            Spacer(minLength: 0)
+            if let glyph = CompetitionEventIconFont.glyph(for: event.cubingEventID) {
+                CompetitionEventGlyph(glyph: glyph, eventName: "", size: iconSize)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(TimerArrangementLayout.cardContentInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var canOpenStatisticsFromCard: Bool {
+        openStatisticsData != nil && isActive && !isRunning && !isInspecting
+            && !isPressingToArm && pendingSolveTime == nil
+    }
+
+    @ViewBuilder
+    private func cardsStatisticsSurface(frame: CGRect) -> some View {
+        let content = TimerCardStatisticsView(
+            items: cardStatisticsDisplayItems,
+            layout: resolvedCardsStatisticsConfiguration.layout,
+            appearance: averageTextAppearance,
+            fontDesign: resolvedAverageTextFontDesign,
+            fontStyle: resolvedAverageTextFontStyle,
+            preferredFontSize: resolvedAverageTextFontSize
+        )
+        .padding(TimerArrangementLayout.cardContentInset)
+        .frame(width: frame.width, height: frame.height)
+
+        if let openStatisticsData, canOpenStatisticsFromCard {
+            Button {
+                guard canOpenStatisticsFromCard else { return }
+                openStatisticsData()
+            } label: {
+                content.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text("tab.data"))
+            .accessibilityIdentifier("timer-statistics-card")
+        } else {
+            content
         }
     }
 
@@ -4503,7 +4808,7 @@ struct TimerTabView: View {
     }
 
     private func saveTypedTime() {
-        guard let parsed = selectedManualTime?.seconds,
+        guard !usesEventAttempt, let parsed = selectedManualTime?.seconds,
               let assignment = currentSolveAssignment,
               manualDraft.savedRequestID != assignment.requestID,
               let selectedSession = try? modelContext.fetchSession(with: assignment.sessionID),
@@ -4523,6 +4828,196 @@ struct TimerTabView: View {
         _ = manualDraft.consume(requestID: assignment.requestID)
         isTypingFieldFocused = false
         generateNewScramble()
+    }
+
+    private var fmcWorkspace: some View {
+        let ready = hasAssignedScramble && displayedScrambleMatchesSelection
+        return ZStack(alignment: .top) {
+            timerBackgroundView.ignoresSafeArea()
+            if let launch = eventAttemptLaunch {
+                eventAttemptEditor(launch)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    .zIndex(1)
+            } else {
+                ZStack(alignment: .top) {
+                    VStack(spacing: 8) {
+                        FMCWorkspaceTop {
+                            timerTopControls
+                                .padding(.horizontal, TimerArrangementLayout.timerContentHorizontalInset)
+                        } header: {
+                            FMCAttemptHeader(scramble: ready ? currentScramble : nil, countdown: 3600, concealed: true)
+                        }
+                        if !ready {
+                            Text(scrambleStatusText).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    timerArrangementBottomLayer.transition(.opacity)
+                }
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+            }
+            GeometryReader { proxy in
+                if eventAttemptLaunch == nil {
+                    fmcStartPanel(width: max(0, proxy.size.width - 32))
+                        .position(timerArrangementGeometry(for: proxy.size).timerCenter)
+                        .transition(.opacity)
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(eventAttemptLaunch == nil)
+            .accessibilityHidden(eventAttemptLaunch != nil)
+            .animation(accessibilityReduceMotion ? nil : FMCWorkspaceMotion.fade, value: eventAttemptLaunch == nil)
+        }
+        // A completed save or discard changes the model immediately; only the outgoing view lingers.
+        .animation(eventAttemptLaunch == nil && !accessibilityReduceMotion ? FMCWorkspaceMotion.fade : nil,
+                   value: eventAttemptLaunch == nil)
+    }
+
+    private func fmcStartPanel(width: CGFloat) -> some View {
+        fmcFittedTitle(width: width)
+            .frame(width: width)
+            .accessibilityIdentifier("timer-fmc-title")
+            .overlay(alignment: .bottom) {
+                fmcStartButton
+                    .alignmentGuide(.bottom) { $0[.top] - 12 }
+            }
+    }
+
+    @ViewBuilder private func fmcFittedTitle(width: CGFloat) -> some View {
+        let text = currentAppLocalizedString("event_attempt.fmc")
+        let style = resolvedTimerTextFontStyle
+        let weight = TimerFontWeightOption.allCases.min {
+            abs($0.numericWeight - style.weightValue) < abs($1.numericWeight - style.weightValue)
+        } ?? .regular
+        if #available(iOS 16.0, *) {
+            let system = Font.system(size: timerTextFontSize, weight: weight.fontWeight)
+            let font = style.isItalic ? system.italic() : system
+            let title = Text(text).font(font)
+            ViewThatFits(in: .horizontal) {
+                title.lineLimit(1).fixedSize()
+                title.fontWidth(.condensed).lineLimit(1)
+            }
+        } else {
+            let systemFont = UIFont.systemFont(ofSize: timerTextFontSize, weight: weight.uiFontWeight)
+            let traits = style.isItalic ? systemFont.fontDescriptor.symbolicTraits.union(.traitItalic)
+                : systemFont.fontDescriptor.symbolicTraits
+            let descriptor = systemFont.fontDescriptor.withSymbolicTraits(traits) ?? systemFont.fontDescriptor
+            let regular = UIFont(descriptor: descriptor, size: timerTextFontSize)
+            let fits = (text as NSString).size(withAttributes: [.font: regular]).width <= width
+            let fitted = fits ? descriptor : descriptor.withSymbolicTraits(traits.union(.traitCondensed)) ?? descriptor
+            Text(text).font(Font(UIFont(descriptor: fitted, size: timerTextFontSize))).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var fmcStartButton: some View {
+            if #available(iOS 26.0, *) {
+                TimerNativeProminentAction(
+                    title: currentAppLocalizedString("event_attempt.start"),
+                    label: currentAppLocalizedString("event_attempt.start"),
+                    tint: UIColor(Color.accentColor),
+                    action: openEventAttempt,
+                    identifier: "timer-fmc-start"
+                )
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(!hasAssignedScramble || !displayedScrambleMatchesSelection || eventAttemptStorageError)
+            } else {
+                Button(currentAppLocalizedString("event_attempt.start"), action: openEventAttempt)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("timer-fmc-start")
+                    .disabled(!hasAssignedScramble || !displayedScrambleMatchesSelection || eventAttemptStorageError)
+            }
+    }
+
+    private var scrambleStatusText: String {
+        currentScramble.isEmpty || currentScramble == "…"
+            ? currentAppLocalizedString("event_attempt.generating_single")
+            : currentAppLocalizedString("timer.scramble_unavailable")
+    }
+
+    private func eventAttemptEditor(_ launch: EventAttemptLaunch) -> some View {
+        EventAttemptView(initial: launch.restored, seed: launch.seed,
+                         animateFMCStart: launch.animateFMCStart, onResultPresentationChange: { presented in
+            fmcResultPresented = presented
+        }, onSave: {
+            saveEventAttempt($0, launch: launch)
+        }, onClose: {
+            if eventAttemptLaunch?.id == launch.id {
+                fmcResultPresented = nil
+                eventAttemptLaunch = nil
+                if selectedEvent.rawValue == launch.restored.draft.event,
+                   launch.isFMC || (scrambleNeedsReplacement && !hasAssignedScramble) {
+                    generateNewScramble()
+                }
+            }
+        })
+        .id(launch.id)
+    }
+
+    private func restoreEventAttempt() {
+        guard eventAttemptLaunch == nil, localBattleMode == .solo,
+              !isRunning, !isInspecting else { return }
+        do {
+            let store = EventAttemptCheckpointStore.shared
+            guard var restored = try store.restore() else { return }
+            if let existing = try modelContext.fetchSolve(with: restored.draft.id), existing.isEventAttempt {
+                try store.discard(id: restored.draft.id)
+                return
+            }
+            var reconciled = restored.draft
+            reconciled.reconcile(at: .now())
+            if reconciled != restored.draft {
+                restored = .init(draft: try store.update(reconciled), scrambles: restored.scrambles)
+            }
+            eventAttemptLaunch = .init(restored: restored, seed: [])
+        } catch { eventAttemptStorageError = true }
+    }
+
+    private func openEventAttempt() {
+        guard usesEventAttempt, !isRunning, !isInspecting, eventAttemptLaunch == nil,
+              let id = selectedSession?.id else { return }
+        restoreEventAttempt()
+        guard eventAttemptLaunch == nil else { return }
+        let isFMC = selectedEvent == .threeByThreeFM
+        if isFMC && (!displayedScrambleMatchesSelection || !hasAssignedScramble) { return }
+        let source = displayedScrambleMatchesSelection && hasAssignedScramble
+            ? (isFMC ? [currentScramble] : mblindScrambles) : []
+        let seed = source.allSatisfy({ !$0.isEmpty && $0 != scrambleGenerationContext.unavailableMessage }) ? source : []
+        guard !isFMC || seed.count == 1 else { return }
+        var draft = EventAttemptCheckpoint(id: UUID(), sessionID: id, event: selectedEvent.rawValue,
+            count: isFMC ? 1 : mblindScrambleCount)
+        if isFMC {
+            draft.start = .now()
+            draft.phase = .active
+        }
+        do {
+            let saved = try EventAttemptCheckpointStore.shared.create(draft, scrambles: isFMC ? seed : [])
+            let launch = EventAttemptLaunch(restored: .init(draft: saved, scrambles: isFMC ? seed : []),
+                                            seed: seed, animateFMCStart: isFMC && !accessibilityReduceMotion)
+            invalidateScramblePrefetch()
+            replaceScrambleRequestToken()
+            if isFMC {
+                withTransaction(Transaction(animation: nil)) { eventAttemptLaunch = launch }
+            } else {
+                eventAttemptLaunch = launch
+            }
+        } catch { eventAttemptStorageError = true }
+    }
+
+    private func saveEventAttempt(_ attempt: EventAttempt, launch: EventAttemptLaunch) -> Bool {
+        let draft = launch.restored.draft
+        guard eventAttemptLaunch?.id == launch.id, attempt.id == draft.id,
+              let session = try? modelContext.fetchSession(with: draft.sessionID) else { return false }
+        do {
+            _ = try Solve.saveEventAttempt(attempt, event: draft.event, session: session, context: modelContext)
+            try EventAttemptCheckpointStore.shared.discard(id: attempt.id)
+        } catch { return false }
+        refreshSolveSnapshots(requiredForCompletedSolve: true)
+        refreshStreakSnapshots()
+        NotificationCenter.default.post(name: solvesDidChangeNotification, object: nil)
+        if !launch.isFMC && selectedSession?.id == draft.sessionID && selectedEvent.rawValue == draft.event {
+            generateNewScramble()
+        }
+        return true
     }
 
     @discardableResult
@@ -4567,10 +5062,10 @@ struct TimerTabView: View {
         let configuration = session.restoreTimerConfiguration(
             legacyTimingMethodRawValue: enteringTimesWith
         )
-        let restoredEvent = PuzzleEvent(rawValue: configuration.eventRawValue) ?? .threeByThree
+        let restoredEvent = PuzzleEvent.fromSolveEvent(configuration.eventRawValue) ?? .threeByThree
         let sessionEvent = configuration.timingMethod.usesSmartCube && smartCube.isConnected
             ? (smartCube.puzzleSize == 2 ? PuzzleEvent.twoByTwo : .threeByThree) : restoredEvent
-        if session.selectedEventRawValue != sessionEvent.rawValue {
+        if PuzzleEvent.fromSolveEvent(session.selectedEventRawValue) != sessionEvent {
             session.selectedEventRawValue = sessionEvent.rawValue
         }
         if modelContext.hasChanges {
@@ -4598,7 +5093,7 @@ struct TimerTabView: View {
     private func persistSelectedEventToSession() {
         guard let selectedSession else { return }
         let rawValue = selectedEvent.rawValue
-        guard selectedSession.selectedEventRawValue != rawValue else { return }
+        guard PuzzleEvent.fromSolveEvent(selectedSession.selectedEventRawValue) != selectedEvent else { return }
         selectedSession.persistTimerConfiguration(eventRawValue: rawValue)
         try? modelContext.save()
     }
@@ -4612,7 +5107,7 @@ struct TimerTabView: View {
     }
 
     private func refreshSolveSnapshots(
-        for _: PuzzleEvent? = nil,
+        for requestedEvent: PuzzleEvent? = nil,
         session explicitSession: Session? = nil,
         requiredForCompletedSolve: Bool = false
     ) {
@@ -4624,12 +5119,15 @@ struct TimerTabView: View {
         guard let resolvedSession = explicitSession ?? selectedSession else {
             manualReference = nil
             sessionStatisticsSnapshot = .empty
+            attemptStatistics = .init(samples: [])
+            solveStatisticsScope = nil
             timerPBState = .empty
             return
         }
 
-        let sessionSolves = (try? modelContext.fetchSolves(forSessionID: resolvedSession.id))
-            ?? solves.filter { $0.session?.id == resolvedSession.id }
+        let event = requestedEvent ?? effectiveTimerEvent
+        let sessionSolves = (try? modelContext.fetchSolves(forSessionID: resolvedSession.id, event: event))
+            ?? solves.filter { $0.session?.id == resolvedSession.id && event.matchesStatisticsEvent($0.event) }
         #if DEBUG
         performanceProbe?.timerStatisticsReads += 1
         #endif
@@ -4642,14 +5140,19 @@ struct TimerTabView: View {
                 scramble: solve.scramble,
                 comment: solve.comment,
                 eventRawValue: solve.event,
-                inputSourceRaw: solve.inputSourceRaw
+                inputSourceRaw: solve.inputSourceRaw, eventAttempt: solve.eventAttempt
             )
         }
+        let scoped = EventScopedSolveStatistics(samples: samples, event: event)
+        let timedSamples = scoped.timed
+        attemptStatistics = .init(samples: scoped.attempts)
+        solveStatisticsScope = .init(sessionID: resolvedSession.id, event: event)
         manualReference = enteringTimesWith == "typing"
-            ? ManualTimeParser.reference(current: samples, historical: [], event: selectedEvent.rawValue) : nil
-        if manualReference == nil, enteringTimesWith == "typing" {
+            ? ManualTimeParser.reference(current: timedSamples, historical: [], event: selectedEvent.rawValue) : nil
+        if manualReference == nil, enteringTimesWith == "typing", !event.usesTypedAttemptStatistics {
             let request = Solve.fetchRequest()
-            request.predicate = NSPredicate(format: "event == %@ AND resultRaw != %@ AND time > 0", selectedEvent.rawValue, SolveResult.dnf.rawValue)
+            request.predicate = NSPredicate(format: "event == %@ AND resultRaw != %@ AND time > 0 AND (inputSourceRaw == nil OR inputSourceRaw != %@)",
+                selectedEvent.rawValue, SolveResult.dnf.rawValue, EventAttempt.storageSource)
             request.sortDescriptors = [NSSortDescriptor(keyPath: \Solve.date, ascending: false)]
             request.fetchLimit = 20
             let history = ((try? modelContext.fetch(request)) ?? []).map {
@@ -4658,8 +5161,8 @@ struct TimerTabView: View {
             }
             manualReference = ManualTimeParser.reference(current: [], historical: history, event: selectedEvent.rawValue)
         }
-        sessionStatisticsSnapshot = DataTabComputation.buildSessionStatisticsSnapshot(from: samples)
-        timerPBState = TimerPersonalBestState.current(from: samples)
+        sessionStatisticsSnapshot = DataTabComputation.buildSessionStatisticsSnapshot(from: timedSamples)
+        timerPBState = TimerPersonalBestState.current(from: timedSamples)
         currentResultPB.reconcile(records: timerPBState)
     }
 
@@ -4730,10 +5233,11 @@ struct TimerTabView: View {
         let context = scrambleGenerationContext
         let requestToken = UUID()
         let requestedAt = ProcessInfo.processInfo.systemUptime
-        scrambleRequestToken = requestToken
+        replaceScrambleRequestToken(requestToken)
         scrambleNeedsReplacement = true
         #if DEBUG
         AppExperienceTrace.mark("visible_scramble_requested")
+        AppExperienceTrace.scramble("presentation_requested", id: requestToken)
         #endif
         if usesSmartCubeInput, let sessionID = context.sessionID {
             // The displayed Cards snapshot may stay visible while loading,
@@ -4803,7 +5307,11 @@ struct TimerTabView: View {
         requestedAt: TimeInterval,
         reason: String
     ) {
-        generateTimerScramble(for: context, reason: reason) { payload in
+        let permit = TimerScrambleWorkPermit()
+        foregroundScramblePermit = permit
+        generateTimerScramble(for: context, reason: reason, permit: permit, isCurrent: {
+            scrambleRequestToken == requestToken && scrambleGenerationContext == context
+        }) { payload in
             guard scrambleRequestToken == requestToken,
                   scrambleGenerationContext == context else {
                 #if DEBUG
@@ -4833,7 +5341,9 @@ struct TimerTabView: View {
 
         if !preparedCardsDiagramIsCurrent(payload), !attemptedDiagramPreparation {
             // A slot filled in another arrangement may not have a diagram yet.
-            prepareScramblePresentation(payload) { prepared in
+            prepareScramblePresentation(payload, isCurrent: {
+                scrambleRequestToken == requestToken && scrambleGenerationContext == payload.context
+            }) { prepared in
                 activateGeneratedScramble(prepared, requestToken: requestToken,
                     requestedAt: requestedAt, source: source, attemptedDiagramPreparation: true)
             }
@@ -4858,6 +5368,7 @@ struct TimerTabView: View {
 
         #if DEBUG
         AppExperienceTrace.mark(hasAssignedScramble ? "visible_scramble_ready" : "scramble_unavailable")
+        AppExperienceTrace.scramble("published", id: payload.traceID, presentation: requestToken)
         let elapsed = (ProcessInfo.processInfo.systemUptime - requestedAt) * 1_000
         print(
             String(
@@ -4885,6 +5396,7 @@ struct TimerTabView: View {
     }
 
     private var currentSolveAssignment: TimerSolveAssignment? {
+        guard !usesEventAttempt else { return nil }
         guard hasAssignedScramble, !scrambleNeedsReplacement, let selectedSession else { return nil }
         if usesSmartCubeInput {
             guard displayedScrambleMatchesSelection,
@@ -4898,7 +5410,7 @@ struct TimerTabView: View {
     private func refreshScrambleGenerationDeviceOwner() {
         guard usesSmartCubeInput else { return }
         invalidateScramblePrefetch()
-        scrambleRequestToken = UUID()
+        replaceScrambleRequestToken()
         let context = scrambleGenerationContext
         if hasAssignedScramble && !scrambleNeedsReplacement && displayedScrambleMatchesSelection {
             scheduleScramblePrefetch(for: context)
@@ -4907,19 +5419,27 @@ struct TimerTabView: View {
     }
 
     private func scheduleScramblePrefetch(for context: TimerScrambleGenerationContext) {
-        guard !isMarketingPreviewTimer,
+        guard eventAttemptLaunch == nil, !isMarketingPreviewTimer,
               scrambleGenerationContext == context,
               scramblePrefetchSlot.payload?.context != context,
               !scramblePrefetchSlot.hasPendingRequest(for: context) else { return }
 
         let request = scramblePrefetchSlot.begin(for: context)
-        generateTimerScramble(for: context, reason: "prefetch") { payload in
+        prefetchScramblePermit?.cancel()
+        let permit = TimerScrambleWorkPermit()
+        prefetchScramblePermit = permit
+        generateTimerScramble(for: context, reason: "prefetch", permit: permit, isCurrent: {
+            scramblePrefetchSlot.request == request && scrambleGenerationContext == context
+        }) { payload in
             guard scramblePrefetchSlot.complete(payload, for: request) else {
                 #if DEBUG
                 print("[ScramblePerf] discarded stale prefetch event=\(context.event.rawValue)")
                 #endif
                 return
             }
+            #if DEBUG
+            AppExperienceTrace.scramble("prefetch_ready", id: payload.traceID)
+            #endif
 
             guard let waitingToken = scramblePrefetchConsumptionToken else { return }
             let waitingRequestedAt = scramblePrefetchConsumptionRequestedAt
@@ -4942,16 +5462,32 @@ struct TimerTabView: View {
     }
 
     private func invalidateScramblePrefetch() {
+        prefetchScramblePermit?.cancel()
+        prefetchScramblePermit = nil
         scramblePrefetchSlot.invalidate()
         scramblePrefetchConsumptionToken = nil
         scramblePrefetchConsumptionRequestedAt = nil
     }
 
+    private func replaceScrambleRequestToken(_ token: UUID = UUID()) {
+        foregroundScramblePermit?.cancel()
+        foregroundScramblePermit = nil
+        scrambleRequestToken = token
+    }
+
     private func generateTimerScramble(for context: TimerScrambleGenerationContext, reason: String,
                                       prepareDiagram: Bool = true,
+                                      permit: TimerScrambleWorkPermit? = nil,
+                                      isCurrent: @escaping @MainActor () -> Bool = { true },
                                       completion: @escaping @MainActor (TimerScrambleGenerationPayload) -> Void) {
         let deliver: @MainActor (TimerScrambleGenerationPayload) -> Void = { payload in
-            if prepareDiagram { prepareScramblePresentation(payload, completion: completion) }
+            guard isCurrent() else {
+                #if DEBUG
+                AppExperienceTrace.scramble("stale_delivery", id: payload.traceID)
+                #endif
+                return
+            }
+            if prepareDiagram { prepareScramblePresentation(payload, isCurrent: isCurrent, completion: completion) }
             else { completion(payload) }
         }
         #if DEBUG
@@ -4961,12 +5497,14 @@ struct TimerTabView: View {
         }
         #endif
         if reason == "foreground", TimerLaunchScrambleReservation.shared.consume(for: context, completion: deliver) { return }
-        TimerScrambleGenerator.generate(for: context, reason: reason, completion: deliver)
+        TimerScrambleGenerator.generate(for: context, reason: reason, permit: permit, completion: deliver)
     }
 
     private func prepareScramblePresentation(_ payload: TimerScrambleGenerationPayload,
+        isCurrent: @escaping @MainActor () -> Bool = { true },
         completion: @escaping @MainActor (TimerScrambleGenerationPayload) -> Void) {
-        guard !preparedCardsDiagramIsCurrent(payload),
+        guard isCurrent() else { return }
+        guard payload.context.event != .threeByThreeFM, !preparedCardsDiagramIsCurrent(payload),
               let puzzleKey = payload.context.event.scrambleDiagramPuzzleKey else {
             completion(payload)
             return
@@ -4977,15 +5515,36 @@ struct TimerTabView: View {
         let stroke = (DiagramStrokeStyle(rawValue: UserDefaults.standard.string(
             forKey: "scrambleDiagramStrokeStyle") ?? "thin") ?? .thin).scale
         Task { @MainActor in
+            // A navigation change can invalidate this request before the task starts.
+            guard isCurrent() else { return }
             var prepared = payload
-            if let image = try? await ScrambleDiagramImageRenderer.render(
+            #if DEBUG
+            guidanceProbe?.diagramRequested?(payload.context)
+            AppExperienceTrace.scramble("renderer_start", id: payload.traceID)
+            #endif
+            let content: ScrambleDiagramSnapshot.Content?
+            if let geometry = await NativeScrambleDiagramRenderer.prepare(
                 puzzleKey: puzzleKey, scramble: payload.primaryScramble, colorScheme: colors,
-                strokeScale: stroke
-            ), let data = image.pngData() {
-                prepared.diagram = .init(puzzleKey: puzzleKey, scramble: payload.primaryScramble,
-                    pngData: data, colorScheme: colors, strokeScale: stroke)
+                strokeScale: stroke, scale: displayScale
+            ) {
+                content = .vector(geometry)
+                #if DEBUG
+                AppExperienceTrace.scramble("native_vector", id: payload.traceID)
+                #endif
+            } else {
+                content = nil
             }
-            completion(prepared)
+            #if DEBUG
+            AppExperienceTrace.scramble("renderer_end", id: payload.traceID)
+            #endif
+            if let content {
+                prepared.diagram = .init(puzzleKey: puzzleKey, scramble: payload.primaryScramble,
+                    content: content, colorScheme: colors, strokeScale: stroke)
+            }
+            #if DEBUG
+            AppExperienceTrace.scramble("snapshot_prepared", id: payload.traceID)
+            #endif
+            if isCurrent() { completion(prepared) }
         }
     }
 
@@ -5028,16 +5587,6 @@ struct TimerTabView: View {
         }
     }
     #endif
-
-    private func preferredScramble(for event: PuzzleEvent) -> String {
-        TimerScrambleGenerator.preferredScramble(
-            for: event,
-            unavailableMessage: appLocalizedString(
-                "timer.scramble_unavailable",
-                languageCode: appLanguage
-            )
-        )
-    }
 
     private var timerBackgroundView: some View {
         switch timerBackgroundAppearance.style {
@@ -5148,7 +5697,7 @@ struct TimerTabView: View {
     }
 
     private var scrambleDiagramPuzzleKey: String? {
-        effectiveTimerEvent.scrambleDiagramPuzzleKey
+        usesEventAttempt ? nil : effectiveTimerEvent.scrambleDiagramPuzzleKey
     }
 
     private var resolvedDrawScramblePlacement: DrawScramblePlacement {

@@ -1,0 +1,16 @@
+[package]
+name = "cubeflow-scrambler"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+license = "GPL-3.0-only"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+tnoodle = { package = "tnoodle-rs", version = "=0.1.1" }
+
+[profile.release]
+panic = "unwind"

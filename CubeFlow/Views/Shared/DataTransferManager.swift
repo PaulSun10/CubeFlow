@@ -178,36 +178,32 @@ enum DataTransferManager {
         throw DataTransferError.unsupportedImportFile
     }
 
+    @MainActor
     static func importPreparedImport(
         _ preparedImport: DataTransferPreparedImport,
         conflictResolution: DataTransferSessionConflictResolution = .rename,
         modelContext: NSManagedObjectContext,
         progress: @escaping @Sendable @MainActor (DataTransferProgress) -> Void
     ) async throws {
-        _ = modelContext
-        try await Task.detached(priority: .userInitiated) {
-            let backgroundContext = PersistenceController.shared.newBackgroundContext()
-            let backgroundExistingSessions = try backgroundContext.fetchSessionsSortedByCreationDate()
-
-            switch preparedImport.plan {
-            case .cubeFlow(let plan):
-                try await importBackup(
-                    plan,
-                    conflictResolution: conflictResolution,
-                    modelContext: backgroundContext,
-                    existingSessions: backgroundExistingSessions,
-                    progress: progress
-                )
-            case .csTimer(let plan):
-                try await importCSTimer(
-                    plan,
-                    conflictResolution: conflictResolution,
-                    modelContext: backgroundContext,
-                    existingSessions: backgroundExistingSessions,
-                    progress: progress
-                )
+        switch preparedImport.plan {
+        case .cubeFlow(let plan):
+            var owner = modelContext
+            while let parent = owner.parent { owner = parent }
+            let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+            context.persistentStoreCoordinator = owner.persistentStoreCoordinator
+            context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+            try await context.perform {
+                try importBackup(plan, conflictResolution: conflictResolution, modelContext: context,
+                                 existingSessions: context.fetchSessionsSortedByCreationDate(), progress: progress)
             }
-        }.value
+        case .csTimer(let plan):
+            try await Task.detached(priority: .userInitiated) {
+                let context = PersistenceController.shared.newBackgroundContext()
+                try await importCSTimer(plan, conflictResolution: conflictResolution, modelContext: context,
+                                        existingSessions: context.fetchSessionsSortedByCreationDate(), progress: progress)
+            }.value
+        }
+        NotificationCenter.default.post(name: .init("CubeFlowSolvesDidChange"), object: nil)
     }
 
     @MainActor
@@ -283,7 +279,9 @@ enum DataTransferManager {
         sessions: [Session],
         solves: [Solve]
     ) throws -> DataTransferExportPackage {
-        let solvesBySessionID = Dictionary(grouping: solves) { $0.session?.id }
+        // csTimer's time-only rows cannot carry typed FMC or Multi-Blind results.
+        // CubeFlow's own backup retains them with their typed payloads intact.
+        let solvesBySessionID = Dictionary(grouping: solves.filter { !$0.isEventAttempt }) { $0.session?.id }
         let exportSessions = sessions
             .filter { !(solvesBySessionID[$0.id] ?? []).isEmpty }
             .sorted { $0.createdAt < $1.createdAt }
@@ -417,18 +415,18 @@ enum DataTransferManager {
             }
     }
 
-    private static func importBackup(
+    nonisolated private static func importBackup(
         _ plan: CubeFlowImportPlan,
         conflictResolution: DataTransferSessionConflictResolution,
         modelContext: NSManagedObjectContext,
         existingSessions: [Session],
         progress: @escaping @Sendable @MainActor (DataTransferProgress) -> Void
-    ) async throws {
+    ) throws {
         let payload = plan.payload
         let total = max(payload.sessions.count + payload.solves.count, 1)
         let progressStep = progressStride(for: total)
         let saveStride = 1_000
-        await MainActor.run {
+        DispatchQueue.main.async {
             progress(DataTransferProgress(stage: .importing, current: 0, total: total))
         }
         let existingSolves = try modelContext.fetchSolvesSortedByDateDescending()
@@ -464,10 +462,9 @@ enum DataTransferManager {
             processed += 1
             if processed.isMultiple(of: progressStep) || processed == total {
                 let currentProcessed = processed
-                await MainActor.run {
+                DispatchQueue.main.async {
                     progress(DataTransferProgress(stage: .importing, current: currentProcessed, total: total))
                 }
-                await Task.yield()
             }
             if unsavedChanges >= saveStride {
                 try modelContext.save()
@@ -486,6 +483,12 @@ enum DataTransferManager {
                 resultRaw: solveItem.resultRaw
             )
 
+            let isTyped = solveItem.inputSourceRaw == EventAttempt.storageSource
+            if isTyped {
+                guard let attempt = EventAttempt.decode(solveItem.reconstructionData), attempt.id == solveItem.id else {
+                    throw CocoaError(.coderReadCorrupt)
+                }
+            }
             if let existing = solveByID[solveItem.id] {
                 existing.time = solveItem.time
                 existing.date = solveItem.date
@@ -495,9 +498,9 @@ enum DataTransferManager {
                 existing.resultRaw = solveItem.resultRaw
                 solveItem.restoreMetadata(to: existing)
                 existing.session = targetSession
-                existingSolveFingerprints.insert(fingerprint)
+                if !isTyped { existingSolveFingerprints.insert(fingerprint) }
                 unsavedChanges += 1
-            } else if !existingSolveFingerprints.contains(fingerprint) {
+            } else if isTyped || !existingSolveFingerprints.contains(fingerprint) {
                 let newSolve = Solve(
                     time: solveItem.time,
                     date: solveItem.date,
@@ -511,17 +514,16 @@ enum DataTransferManager {
                 newSolve.id = solveItem.id
                 solveItem.restoreMetadata(to: newSolve)
                 solveByID[newSolve.id] = newSolve
-                existingSolveFingerprints.insert(fingerprint)
+                if !isTyped { existingSolveFingerprints.insert(fingerprint) }
                 unsavedChanges += 1
             }
 
             processed += 1
             if processed.isMultiple(of: progressStep) || processed == total {
                 let currentProcessed = processed
-                await MainActor.run {
+                DispatchQueue.main.async {
                     progress(DataTransferProgress(stage: .importing, current: currentProcessed, total: total))
                 }
-                await Task.yield()
             }
             if unsavedChanges >= saveStride {
                 try modelContext.save()
@@ -731,9 +733,9 @@ enum DataTransferManager {
         return .now
     }
 
-    private static func buildExistingSolveFingerprints(from solves: [Solve]) -> Set<SolveFingerprint> {
+    nonisolated private static func buildExistingSolveFingerprints(from solves: [Solve]) -> Set<SolveFingerprint> {
         Set(
-            solves.map {
+            solves.lazy.filter { !$0.isEventAttempt }.map {
                 solveFingerprint(
                     sessionID: $0.session?.id,
                     time: $0.time,
@@ -958,7 +960,7 @@ enum DataTransferManager {
     }
 }
 
-private struct SessionImportResolver {
+private nonisolated struct SessionImportResolver {
     private let conflictResolution: DataTransferSessionConflictResolution
     private var sessionsByID: [UUID: Session]
     private var mergeTargetsByName: [String: Session]
@@ -1072,7 +1074,7 @@ private struct ImportedSessionDescriptor: Sendable {
     let matchedExistingSessionID: UUID?
 }
 
-private struct SolveFingerprint: Hashable {
+private nonisolated struct SolveFingerprint: Hashable {
     let sessionID: UUID?
     let timeMilliseconds: Int
     let timestamp: Int

@@ -55,12 +55,46 @@ final class Solve: NSManagedObject, Identifiable {
 
     var reconstruction: SolveReconstruction? {
         get {
-            guard let reconstructionData else { return nil }
+            guard !isEventAttempt, let reconstructionData else { return nil }
             return try? JSONDecoder().decode(SolveReconstruction.self, from: reconstructionData)
         }
         set {
+            guard !isEventAttempt else { return }
             reconstructionData = try? newValue.map { try JSONEncoder().encode($0) }
         }
+    }
+
+    nonisolated var isEventAttempt: Bool { inputSourceRaw == EventAttempt.storageSource }
+
+    nonisolated var eventAttempt: EventAttempt? {
+        isEventAttempt ? EventAttempt.decode(reconstructionData) : nil
+    }
+
+    /// Store a versioned, mutually exclusive payload in the existing binary
+    /// field so the programmatic Core Data schema and existing stores stay compatible.
+    @MainActor
+    static func saveEventAttempt(_ attempt: EventAttempt, event: String, session: Session,
+                                 context: NSManagedObjectContext) throws -> Solve {
+        if let existing = try context.fetchSolve(with: attempt.id) {
+            guard existing.eventAttempt == attempt, existing.session?.id == session.id else {
+                throw CocoaError(.validationMultipleErrors)
+            }
+            return existing
+        }
+        let payload = try JSONEncoder().encode(attempt)
+        let wallDuration = attempt.elapsed + (attempt.pausedDuration ?? 0)
+        let solve = Solve(time: attempt.elapsed, date: attempt.startedAt.addingTimeInterval(wallDuration),
+                          scramble: attempt.scrambles.first ?? "", event: event,
+                          result: attempt.isDNF ? .dnf : .solved, session: session, context: context)
+        solve.id = attempt.id
+        solve.inputSourceRaw = EventAttempt.storageSource
+        solve.reconstructionData = payload
+        do { try context.save() }
+        catch {
+            context.delete(solve)
+            throw error
+        }
+        return solve
     }
 
     convenience init(

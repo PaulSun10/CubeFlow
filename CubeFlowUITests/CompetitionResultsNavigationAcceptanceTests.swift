@@ -196,9 +196,9 @@ final class CompetitionResultsNavigationAcceptanceTests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "official-beijing-all-results"
         shot.lifetime = .keepAlways; add(shot)
         app.buttons["competition-wca-profile"].tap()
-        let profileBar = app.navigationBars["Tymon Kolasiński"]
-        XCTAssertTrue(profileBar.waitForExistence(timeout: 10), "The existing Profile link must retain native navigation\n\(app.debugDescription)")
-        let back = profileBar.buttons["BackButton"]
+        let profileTitle = app.navigationBars.staticTexts["Tymon Kolasiński"]
+        XCTAssertTrue(profileTitle.waitForExistence(timeout: 10), "The existing Profile link must retain native navigation\n\(app.debugDescription)")
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == YES"), object: back)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
         back.tap()

@@ -29,6 +29,7 @@ final class CompetitionPhysicalFinalBrowserTests: XCTestCase {
             + (cold ? [] : ["--competition-physical-warm"])
             + (interior || gestureOnly ? ["--competition-physical-interior"] : [])
         app.launchEnvironment["CUBEFLOW_PHYSICAL_SUMMARIES"] = folder.appendingPathComponent("browser-summaries.json").path
+        app.launchEnvironment["CUBEFLOW_COMPETITION_FIXTURE_DATE"] = "2026-10-14T12:00:00Z"
         app.launchEnvironment["CUBEFLOW_MAKATI_WCIF"] = folder.appendingPathComponent("makati-wcif.json").path
         app.launchEnvironment["CUBEFLOW_TOKAI_WCIF"] = folder.appendingPathComponent("tokai-wcif.json").path
         app.launchEnvironment["CUBEFLOW_BEIJING_WCIF"] = root.appendingPathComponent("build/competition-physical-regressions/beijing-wcif.json").path

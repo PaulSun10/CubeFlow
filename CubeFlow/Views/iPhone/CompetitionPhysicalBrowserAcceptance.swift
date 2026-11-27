@@ -15,6 +15,10 @@ import QuartzCore
         guard !configured else { return }; configured = true
         let environment = ProcessInfo.processInfo.environment
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        if let value = environment["CUBEFLOW_COMPETITION_FIXTURE_DATE"],
+           let date = ISO8601DateFormatter().date(from: value) {
+            CompetitionBrowserPublicationAcceptance.now = { date }
+        }
         let summaries = environment["CUBEFLOW_PHYSICAL_SUMMARIES"].flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }
             .flatMap { try? decoder.decode([CompetitionSummary].self, from: $0) } ?? []
         for (id, key) in [("MakatiSpeedcubingOpenIX2026", "CUBEFLOW_MAKATI_WCIF"), ("TokaiAutumn2026", "CUBEFLOW_TOKAI_WCIF"),

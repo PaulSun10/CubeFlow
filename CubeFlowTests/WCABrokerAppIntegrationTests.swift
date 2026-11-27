@@ -104,13 +104,18 @@ import XCTest
         XCTAssertEqual(h.manager.brokerPresentation?.phase, .signedOut)
     }
 
-    func testSharedManagerCreatesOneStableOwner() async throws {
-        let h = AppHarness()
+    func testSharedManagerCreatesOneStableOwner() {
+        // The app host can access the static let before XCTest gets control.
+        XCTAssertTrue(WCAAuthManager.shared === WCAAuthManager.shared)
+    }
+
+    func testDefaultManagerConstructionInvokesMockFactoryOnceWithoutRestoring() {
+        let h = AppHarness(restoreProfile: true)
         var made = 0
         WCABrokerMockEnvironment.makeIntegration = { made += 1; return h.integration }
         defer { WCABrokerMockEnvironment.makeIntegration = nil }
-        let first = WCAAuthManager.shared, second = WCAAuthManager.shared
-        XCTAssertTrue(first === second)
+        let manager = WCAAuthManager.debugDefaultManagerWithoutPersistence()
+        XCTAssertEqual(manager.brokerPresentation?.phase, .restoring)
         XCTAssertEqual(made, 1)
         XCTAssertTrue(h.http.requests.isEmpty)
         XCTAssertEqual(h.store.loads, 0)

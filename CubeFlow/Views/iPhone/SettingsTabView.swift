@@ -81,6 +81,42 @@ private struct TimerCustomizationListRowHost: View {
     }
 }
 
+struct SettingsTimerPreviewStreak<Content: View>: View {
+    @FetchRequest(
+        sortDescriptors: [NSSortDescriptor(keyPath: \Solve.date, ascending: false)],
+        animation: .default
+    )
+    private var solves: FetchedResults<Solve>
+    #if DEBUG
+    @Environment(\.appPerformanceProbe) private var performanceProbe
+    #endif
+
+    @ViewBuilder let content: (Int, Bool) -> Content
+
+    var body: some View {
+        let streak = Self.streak(dates: solves.lazy.map(\.date), now: .now, calendar: .current)
+        #if DEBUG
+        let _ = performanceProbe?.settingsPreviewStreak?(streak.count, streak.isTodaySolved)
+        #endif
+        content(streak.count, streak.isTodaySolved)
+    }
+
+    private static func streak(dates: some Sequence<Date>, now: Date, calendar: Calendar)
+        -> (count: Int, isTodaySolved: Bool) {
+        let solvedDays = Set(dates.map { calendar.startOfDay(for: $0) })
+        let today = calendar.startOfDay(for: now)
+        let isTodaySolved = solvedDays.contains(today)
+        var day = isTodaySolved ? today : (calendar.date(byAdding: .day, value: -1, to: today) ?? today)
+        var count = 0
+        while solvedDays.contains(day) {
+            count += 1
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
+            day = previous
+        }
+        return (count, isTodaySolved)
+    }
+}
+
 struct SettingsTabView: View {
     enum AppearanceSelectionTarget: String, Identifiable {
         case timerFontDesign
@@ -111,12 +147,6 @@ struct SettingsTabView: View {
         animation: .default
     )
     private var sessions: FetchedResults<Session>
-    @FetchRequest(
-        sortDescriptors: [NSSortDescriptor(keyPath: \Solve.date, ascending: false)],
-        animation: .default
-    )
-    private var solves: FetchedResults<Solve>
-
     @AppStorage("appLanguage") private var appLanguage: String = "en"
     @State private var selectedLanguageID = appLanguageSelectionID()
     @AppStorage("selectedSessionID") private var selectedSessionID: String = ""
@@ -572,6 +602,9 @@ private extension SettingsTabView {
                         .accessibilityIdentifier("debug-mode")
                     NavigationLink("Guidance Capture") { SmartCubeGuidanceCaptureView() }
                         .accessibilityIdentifier("guidance-capture-navigation")
+                    if #available(iOS 26.0, *) {
+                        NavigationLink("Liquid Glass Playground") { LiquidGlassPlayground() }
+                    }
                     if debugStore.enabled {
                         NavigationLink("Filter Capture") { CompetitionDebugCaptureView(kind: .filter) }
                         NavigationLink("Separator Capture") { CompetitionDebugCaptureView(kind: .separator) }
@@ -1038,38 +1071,39 @@ private extension SettingsTabView {
     }
 
     var timerTabAppearanceSettingsList: some View {
-        let previewStreak = timerPreviewStreak
-        return List {
+        List {
             Section {
                 VStack(spacing: 24) {
-                    TimerCustomizationPreview(
-                        arrangement: resolvedTimerArrangement,
-                        minimalMode: timerMinimalMode,
-                        splitOrder: resolvedTimerSplitOrder,
-                        scramblePosition: timerScrambleVerticalPosition,
-                        backgroundAppearance: timerBackgroundAppearance,
-                        backgroundImageData: timerBackgroundImageData,
-                        timerAppearance: timerTextAppearance,
-                        scrambleAppearance: scrambleTextAppearance,
-                        statisticsAppearance: averageTextAppearance,
-                        timerFontDesign: resolvedFontDesignOption(timerTextFontDesign),
-                        timerFontStyle: resolvedTimerPreviewFontStyle,
-                        timerFontSize: timerTextFontSize,
-                        scrambleFontDesign: resolvedFontDesignOption(scrambleTextFontDesign),
-                        scrambleFontStyle: resolvedScramblePreviewFontStyle,
-                        scrambleFontSize: scrambleTextFontSize,
-                        statisticsFontDesign: resolvedFontDesignOption(averageTextFontDesign),
-                        statisticsFontStyle: resolvedStatisticsPreviewFontStyle,
-                        statisticsFontSize: averageTextFontSize,
-                        numeralPreferences: numeralPreferencesSnapshot,
-                        statistics: timerPreviewStatistics,
-                        cardsStatisticsConfiguration: resolvedCardsStatisticsConfiguration,
-                        diagramPlacement: previewDiagramPlacement,
-                        diagramSize: resolvedDrawScrambleFloatingSize,
-                        showsNextScrambleButton: showNextScrambleButton,
-                        streakCount: previewStreak.count,
-                        isTodaySolved: previewStreak.isTodaySolved
-                    )
+                    SettingsTimerPreviewStreak { streakCount, isTodaySolved in
+                        TimerCustomizationPreview(
+                            arrangement: resolvedTimerArrangement,
+                            minimalMode: timerMinimalMode,
+                            splitOrder: resolvedTimerSplitOrder,
+                            scramblePosition: timerScrambleVerticalPosition,
+                            backgroundAppearance: timerBackgroundAppearance,
+                            backgroundImageData: timerBackgroundImageData,
+                            timerAppearance: timerTextAppearance,
+                            scrambleAppearance: scrambleTextAppearance,
+                            statisticsAppearance: averageTextAppearance,
+                            timerFontDesign: resolvedFontDesignOption(timerTextFontDesign),
+                            timerFontStyle: resolvedTimerPreviewFontStyle,
+                            timerFontSize: timerTextFontSize,
+                            scrambleFontDesign: resolvedFontDesignOption(scrambleTextFontDesign),
+                            scrambleFontStyle: resolvedScramblePreviewFontStyle,
+                            scrambleFontSize: scrambleTextFontSize,
+                            statisticsFontDesign: resolvedFontDesignOption(averageTextFontDesign),
+                            statisticsFontStyle: resolvedStatisticsPreviewFontStyle,
+                            statisticsFontSize: averageTextFontSize,
+                            numeralPreferences: numeralPreferencesSnapshot,
+                            statistics: timerPreviewStatistics,
+                            cardsStatisticsConfiguration: resolvedCardsStatisticsConfiguration,
+                            diagramPlacement: previewDiagramPlacement,
+                            diagramSize: resolvedDrawScrambleFloatingSize,
+                            showsNextScrambleButton: showNextScrambleButton,
+                            streakCount: streakCount,
+                            isTodaySolved: isTodaySolved
+                        )
+                    }
                     .layoutPriority(1)
 
                     Rectangle()
@@ -1214,23 +1248,6 @@ private extension SettingsTabView {
                 )
             )
         }
-    }
-
-    private var timerPreviewStreak: (count: Int, isTodaySolved: Bool) {
-        let calendar = Calendar.current
-        let solvedDays = Set(solves.map { calendar.startOfDay(for: $0.date) })
-        let today = calendar.startOfDay(for: Date())
-        let isTodaySolved = solvedDays.contains(today)
-        var day = isTodaySolved
-            ? today
-            : (calendar.date(byAdding: .day, value: -1, to: today) ?? today)
-        var count = 0
-        while solvedDays.contains(day) {
-            count += 1
-            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-            day = previous
-        }
-        return (count, isTodaySolved)
     }
 
     @ViewBuilder

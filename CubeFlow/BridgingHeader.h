@@ -1,3 +1,6 @@
 #import "Min2PhaseBridge.h"
-#import "Views/Shared/TNoodleNativeBridge.h"
 #import <CommonCrypto/CommonCryptor.h>
+#import <TargetConditionals.h>
+#if TARGET_OS_IOS
+#import "RustScrambleBridge.h"
+#endif

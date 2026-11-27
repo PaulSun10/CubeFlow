@@ -26,8 +26,8 @@ struct CompetitionResultCardCloseButton: View {
     let label: String
     let action: () -> Void
     var systemImage = "xmark"
-    var glassDiameter: CGFloat = 38
-    var glyphSize: CGFloat = 18
+    var glassDiameter: CGFloat = CircularDismissalMetrics.compact.diameter
+    var glyphSize: CGFloat = CircularDismissalMetrics.compact.glyph
     private var targetDiameter: CGFloat { max(44, glassDiameter) }
     @ViewBuilder var body: some View {
         if #available(iOS 26.0, *) {

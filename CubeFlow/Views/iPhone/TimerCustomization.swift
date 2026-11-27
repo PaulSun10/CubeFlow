@@ -1304,8 +1304,15 @@ struct TimerCustomizationPreview: View {
         }
         .padding(.top, TimerArrangementLayout.topControlsTopInset)
         .onChange(of: previewEvent) { event in
-            previewScramble = previewScramble(for: event)
+            previewScramble = event.previewFallbackScramble
             previewScrambleContentHeight = 0
+        }
+        .task(id: previewEvent) {
+            let event = previewEvent
+            guard let puzzle = event.previewRustPuzzle else { return }
+            let scramble = await Self.generatePreviewScramble(for: puzzle)
+            guard !Task.isCancelled, previewEvent == event, let scramble else { return }
+            previewScramble = scramble
         }
     }
 
@@ -1481,11 +1488,9 @@ struct TimerCustomizationPreview: View {
         }
     }
 
-    private func previewScramble(for event: PuzzleEvent) -> String {
-        if event == .fto { return event.previewFallbackScramble }
-        return event.previewTNoodleRegistry.flatMap { TNoodleScrambler.scramble(for: $0) }
-            .flatMap { $0.isEmpty ? nil : $0 }
-            ?? event.previewFallbackScramble
+    @concurrent private static func generatePreviewScramble(for puzzle: RustScramblePuzzle) async -> String? {
+        guard !Task.isCancelled else { return nil }
+        return RustScrambler.scramble(for: puzzle)
     }
 
     private func previewStatistics(
@@ -1584,7 +1589,7 @@ struct TimerCustomizationPreview: View {
 }
 
 private extension PuzzleEvent {
-    var previewTNoodleRegistry: TNoodlePuzzleRegistry? {
+    var previewRustPuzzle: RustScramblePuzzle? {
         switch self {
         case .twoByTwo: .two
         case .threeByThree, .threeByThreeOH, .threeByThreeMBLD: .three

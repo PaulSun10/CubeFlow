@@ -1,17 +1,21 @@
 const Canvas = require('canvas');
-const engine = require('../fto_engine');
+const replay = require('../fto_state');
 const raster = require('../raster_geometry');
 
-// Independently unfolded from the eight faces' shared corner incidences.
-// Vertex order is native facelet corners 0,4,8; each triangular face has 9 stickers.
-const h = Math.sqrt(3) * 60;
+// Orthographic views from opposite octahedron vertices. Each half exposes
+// four faces. Keep the native 0,4,8 corner order, including on the reverse.
+const side = 144, gap = 12, span = 2 * side + gap;
+const front = [side / 2, side / 2], back = [span - side / 2, side / 2];
+const a = [0, 0], b = [side, 0], c = [side, side], d = [0, side];
+const mirror = ([x, y]) => [span - x, y];
+const aa = mirror(a), bb = mirror(b), cc = mirror(c), dd = mirror(d);
 const vertices = [
-    [[180,0],[120,h],[240,h]], [[0,3*h],[120,3*h],[60,2*h]],
-    [[180,2*h],[120,h],[60,2*h]], [[180,2*h],[120,3*h],[240,3*h]],
-    [[180,2*h],[60,2*h],[120,3*h]], [[180,2*h],[240,h],[120,h]],
-    [[180,0],[60,0],[120,h]], [[180,0],[240,h],[300,0]]
+    [front,a,b], [front,c,d], [back,aa,dd], [back,cc,bb],
+    [back,dd,cc], [back,bb,aa], [front,d,a], [front,b,c]
 ];
 const defaults = ['#ffffff','#44ee00','#aaaaaa','#ff8000','#f4f400','#2266ff','#ff0000','#8800dd'];
+// csTimer's octahedron faceNames reordered by its native faceMap.
+const labels = ['U', 'F', 'BR', 'BL', 'D', 'B', 'R', 'L'];
 function point(v, row, column) {
     return [0,1].map(axis => (1-row/3)*v[0][axis] + (row-column)/3*v[1][axis] + column/3*v[2][axis]);
 }
@@ -29,9 +33,9 @@ function polygons() {
 function genImage(scramble, scheme) {
     const colors = scheme==='default' ? defaults : scheme.match(/#[0-9a-fA-F]{6}/g);
     if (!colors || colors.length!==8) throw new Error('FTO needs eight face colors');
-    const stickers = engine.state(scramble);
-    const canvas = new Canvas.createCanvas(308,3*h+8), ctx=canvas.getContext('2d');
-    const fit=raster.fitted(canvas.width,canvas.height,300,3*h,ctx.getTransform().a);
+    const stickers = replay.state(scramble);
+    const canvas = new Canvas.createCanvas(span+8,side+8), ctx=canvas.getContext('2d');
+    const fit=raster.fitted(canvas.width,canvas.height,span,side,ctx.getTransform().a);
     ctx.setTransform(fit.scale,0,0,fit.scale,fit.x,fit.y);
     const edges = new Map();
     for(const polygon of polygons()) {
@@ -44,6 +48,11 @@ function genImage(scramble, scheme) {
     }
     ctx.beginPath(); for(const [a,b] of edges.values()) {ctx.moveTo(...a);ctx.lineTo(...b);}
     ctx.strokeStyle='#000000';ctx.lineJoin='round';ctx.lineWidth=fit.stroke/fit.scale;ctx.stroke();
+    vertices.forEach((triangle, face) => {
+        const x = triangle.reduce((total, p) => total + p[0], 0) / 3;
+        const y = triangle.reduce((total, p) => total + p[1], 0) / 3;
+        ctx.faceLabel(labels[face], x, y, 12);
+    });
     return canvas.toBuffer();
 }
-module.exports={genImage,polygons,vertices,width:308,height:3*h+8};
+module.exports={genImage,polygons,vertices,labels,width:span+8,height:side+8};

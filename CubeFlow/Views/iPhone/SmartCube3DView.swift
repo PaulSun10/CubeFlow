@@ -29,6 +29,7 @@ struct SmartCube3DView: UIViewRepresentable {
     var animationTPSOverride: Int?
     var canonicalSequence: UInt64? = nil
     var temporaryVerticalPeek = false
+    var fmcReplay: FMCReplayRenderRequest?
     var onTap: (() -> Void)?
     var renderingEnabled = true
     @AppStorage("smartCubeAnimationTPS") private var animationTPS = 10
@@ -63,7 +64,8 @@ struct SmartCube3DView: UIViewRepresentable {
             plastic: VirtualCubePlastic(rawValue: plasticRawValue) ?? .black,
             reflections: reflections,
             customColor: UIColor(StoredColorData.decode(from: plasticColorData, fallback: StoredColorData(r: 0.5, g: 0, b: 0.5)).color),
-            canonicalSequence: canonicalSequence
+            canonicalSequence: canonicalSequence,
+            fmcReplay: fmcReplay
         )
     }
 
@@ -84,6 +86,7 @@ struct SmartCube3DView: UIViewRepresentable {
         private var dragYaw = SmartCubeFixedView.urf.yaw
         private var dragPitch: Float = 0
         private var temporaryVerticalPeek = false
+        private var lastFMCReplay: FMCReplayRenderRequest?
         private var selectedFixedView: SmartCubeFixedView = .urf
         private var presentation = CubeTurnPresentation(facelets: SmartCube3DView.solvedFacelets)
         private var subscription: AnyCancellable?
@@ -282,7 +285,7 @@ struct SmartCube3DView: UIViewRepresentable {
 
             scene.rootNode.addChildNode(interactionNode)
             interactionNode.addChildNode(cubeNode)
-            interactionNode.eulerAngles = SCNVector3(0, dragYaw, 0)
+            applyViewingOrientation()
             interactionNode.scale = SCNVector3(0.88, 0.88, 0.88)
             installCamera()
             installLights()
@@ -306,7 +309,8 @@ struct SmartCube3DView: UIViewRepresentable {
             plastic: VirtualCubePlastic,
             reflections: Bool,
             customColor: UIColor,
-            canonicalSequence: UInt64? = nil
+            canonicalSequence: UInt64? = nil,
+            fmcReplay: FMCReplayRenderRequest? = nil
         ) {
             self.temporaryVerticalPeek = temporaryVerticalPeek
             if fixedView != selectedFixedView {
@@ -315,8 +319,8 @@ struct SmartCube3DView: UIViewRepresentable {
                 SCNTransaction.begin()
                 SCNTransaction.animationDuration = 0.2
                 SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                interactionNode.eulerAngles = SCNVector3(dragPitch, dragYaw, 0)
                 positionCamera()
+                applyViewingOrientation()
                 SCNTransaction.commit()
             }
             let size = size == 2 ? 2 : 3
@@ -355,7 +359,22 @@ struct SmartCube3DView: UIViewRepresentable {
             // SwiftUI may deliver a body snapshot after newer synchronous BLE
             // events. That older snapshot is not an authoritative correction.
             let isOlderSnapshot = canonicalSequence.flatMap { snapshot in lastSequence.map { snapshot < $0 } } ?? false
-            if !isOlderSnapshot {
+            if let fmcReplay {
+                if lastFMCReplay != fmcReplay {
+                    lastFMCReplay = fmcReplay
+                    if let move = fmcReplay.transition, move.target == facelets {
+                        if presentation.current != nil || presentation.settled != move.source {
+                            presentation.resync(move.source, trusted: true)
+                        }
+                        let now = ProcessInfo.processInfo.systemUptime
+                        presentation.enqueue(move.turn, layerCount: move.layers, target: move.target,
+                                             timestamp: now, now: now)
+                    } else {
+                        presentation.resync(facelets, trusted: trusted)
+                    }
+                }
+            } else if !isOlderSnapshot {
+                lastFMCReplay = nil
                 if subscription != nil, let sequence = canonicalSequence,
                    sequence > (lastSequence ?? sequence) || facelets != presentation.canonical || trusted != presentation.isTrusted {
                     // A model subscriber can render this event's new snapshot
@@ -473,7 +492,9 @@ struct SmartCube3DView: UIViewRepresentable {
                 if let animation = presentation.current {
                     let layer = SCNNode()
                     cubeNode.addChildNode(layer)
-                    for (position, node) in cubies where animation.move.turn.contains(position, size: presentation.size) {
+                    for (position, node) in cubies where animation.move.turn.contains(
+                        position, size: presentation.size, layerCount: animation.move.layerCount
+                    ) {
                         layer.addChildNode(node)
                     }
                     pivot = layer
@@ -544,26 +565,54 @@ struct SmartCube3DView: UIViewRepresentable {
 
             switch recognizer.state {
             case .began, .changed:
-                dragYaw = Self.normalizedAngle(dragYaw + Float(translation.x) * 0.008)
-                if temporaryVerticalPeek {
-                    dragPitch = min(0.85, max(-0.85, dragPitch + Float(translation.y) * 0.008))
-                }
-                SCNTransaction.begin()
-                SCNTransaction.animationDuration = 0
-                interactionNode.eulerAngles = SCNVector3(dragPitch, dragYaw, 0)
-                SCNTransaction.commit()
+                applyDrag(translation)
             case .ended, .cancelled, .failed:
-                guard temporaryVerticalPeek else { return }
-                dragPitch = 0
-                SCNTransaction.begin()
-                SCNTransaction.animationDuration = 0.28
-                SCNTransaction.animationTimingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
-                interactionNode.eulerAngles = SCNVector3(0, dragYaw, 0)
-                SCNTransaction.commit()
+                finishDrag()
             default:
                 break
             }
         }
+
+        private func applyDrag(_ translation: CGPoint) {
+            dragYaw = Self.normalizedAngle(dragYaw + Float(translation.x) * 0.008)
+            if temporaryVerticalPeek {
+                dragPitch = min(0.85, max(-0.85, dragPitch + Float(translation.y) * 0.008))
+            }
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0
+            applyViewingOrientation()
+            SCNTransaction.commit()
+        }
+
+        private func applyViewingOrientation() {
+            let yaw = simd_quatf(angle: dragYaw, axis: SIMD3<Float>(0, 1, 0))
+            // Apply tilt after yaw, about the camera's right axis in scene space.
+            // The interaction node remains outside all cubie and move pivots.
+            let pitch = simd_quatf(angle: dragPitch, axis: simd_normalize(cameraNode.simdWorldRight))
+            interactionNode.simdOrientation = pitch * yaw
+        }
+
+        private func finishDrag() {
+            guard temporaryVerticalPeek else { return }
+            dragPitch = 0
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0.28
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+            applyViewingOrientation()
+            SCNTransaction.commit()
+        }
+
+        #if DEBUG
+        func debugApplyReplayDrag(_ translation: CGPoint) -> simd_float4x4 {
+            applyDrag(translation)
+            return interactionNode.simdTransform
+        }
+        func debugFinishReplayDrag() -> simd_float4x4 {
+            finishDrag()
+            return interactionNode.simdTransform
+        }
+        var debugViewingCameraTransform: simd_float4x4 { cameraNode.simdWorldTransform }
+        #endif
 
         private static func normalizedAngle(_ value: Float) -> Float {
             var angle = value

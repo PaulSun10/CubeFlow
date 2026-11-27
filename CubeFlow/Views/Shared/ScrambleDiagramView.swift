@@ -1,16 +1,28 @@
 #if os(iOS)
 import SwiftUI
-import WebKit
 
 nonisolated struct ScrambleDiagramSnapshot: Equatable, Sendable {
+    enum Content: Equatable, Sendable {
+        case vector(NativeScrambleDiagram)
+        case png(Data)
+    }
+
     let puzzleKey: String
     let scramble: String
-    let pngData: Data
+    let content: Content
     let colorScheme: String
     let strokeScale: Double
 }
 
 struct ScrambleDiagramView: View {
+    private struct RenderKey: Hashable {
+        let puzzle: String
+        let scramble: String
+        let palette: String
+        let stroke: Double
+        let scale: CGFloat
+    }
+
     let puzzleKey: String
     let scramble: String
     let isInteractive: Bool
@@ -19,6 +31,8 @@ struct ScrambleDiagramView: View {
     @AppStorage("scrambleDiagramStrokeStyle") private var strokeRaw = DiagramStrokeStyle.thin.rawValue
 
     @AppStorage("scrambleDiagramColorSchemeData") private var colorSchemeData: Data?
+    @Environment(\.displayScale) private var displayScale
+    @State private var rendered: ScrambleDiagramSnapshot?
 
     init(
         puzzleKey: String,
@@ -38,20 +52,31 @@ struct ScrambleDiagramView: View {
     var body: some View {
         let colorScheme = ScrambleColorConfiguration.decode(from: colorSchemeData)
             .schemeString(for: puzzleKey)
-        let diagram = Group {
-            if let preparedDiagram, preparedDiagram.puzzleKey == puzzleKey,
-               preparedDiagram.scramble == scramble, preparedDiagram.colorScheme == colorScheme,
-               preparedDiagram.strokeScale == (DiagramStrokeStyle(rawValue: strokeRaw) ?? .thin).scale,
-               let preparedImage = UIImage(data: preparedDiagram.pngData) {
-                Image(uiImage: preparedImage).resizable().scaledToFit()
-            } else {
-                ScrambleDiagramWebView(
-                    puzzleKey: puzzleKey,
-                    scramble: scramble,
-                    colorScheme: colorScheme,
-                    strokeScale: (DiagramStrokeStyle(rawValue: strokeRaw) ?? .thin).scale
-                )
+        let key = RenderKey(puzzle: puzzleKey, scramble: scramble, palette: colorScheme,
+            stroke: (DiagramStrokeStyle(rawValue: strokeRaw) ?? .thin).scale,
+            scale: max(1, displayScale))
+        let supplied = matching(preparedDiagram, key: key)
+        let diagram = ZStack {
+            Color.clear
+            if let snapshot = supplied ?? matching(rendered, key: key) {
+                switch snapshot.content {
+                case .vector(let geometry):
+                    NativeScrambleDiagramCanvas(diagram: geometry)
+                case .png(let bytes):
+                    if let preparedImage = UIImage(data: bytes) {
+                        Image(uiImage: preparedImage).resizable().scaledToFit()
+                    }
+                }
             }
+        }
+        .task(id: supplied == nil ? key : nil) {
+            guard supplied == nil, matching(rendered, key: key) == nil else { return }
+            guard let diagram = await NativeScrambleDiagramRenderer.prepare(
+                puzzleKey: key.puzzle, scramble: key.scramble, colorScheme: key.palette,
+                strokeScale: key.stroke, scale: key.scale
+            ), !Task.isCancelled else { return }
+            rendered = .init(puzzleKey: key.puzzle, scramble: key.scramble, content: .vector(diagram),
+                             colorScheme: key.palette, strokeScale: key.stroke)
         }
         .background(Color.clear)
 
@@ -76,6 +101,12 @@ struct ScrambleDiagramView: View {
         }
     }
 
+    private func matching(_ snapshot: ScrambleDiagramSnapshot?, key: RenderKey) -> ScrambleDiagramSnapshot? {
+        guard let snapshot, snapshot.puzzleKey == key.puzzle, snapshot.scramble == key.scramble,
+              snapshot.colorScheme == key.palette, snapshot.strokeScale == key.stroke else { return nil }
+        return snapshot
+    }
+
     static func diagramAspectRatio(for puzzleKey: String) -> CGFloat {
         switch puzzleKey {
         case "clk":
@@ -89,7 +120,7 @@ struct ScrambleDiagramView: View {
         case "squareone":
             return 495 / 283.5
         case "fto":
-            return 308 / 319.7691453623979
+            return 308 / 152
         default:
             if let key = Int(puzzleKey), key % 111 == 0 {
                 let size = CGFloat(key / 111)
@@ -996,336 +1027,41 @@ private extension SolveShareBackground {
 }
 
 @MainActor
-final class ScrambleDiagramImageRenderer: NSObject, WKNavigationDelegate {
-    private static var activeRenderers: [UUID: ScrambleDiagramImageRenderer] = [:]
-
-    private let id = UUID()
-    private let webView: WKWebView
-    private var continuation: CheckedContinuation<UIImage, Error>?
-
-    private override init() {
-        let configuration = WKWebViewConfiguration()
-        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 720, height: 540), configuration: configuration)
-        super.init()
-        webView.navigationDelegate = self
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.scrollView.backgroundColor = .clear
-    }
-
+enum ScrambleDiagramImageRenderer {
     static func render(puzzleKey: String, scramble: String, colorScheme: String,
                        strokeScale: Double? = nil) async throws -> UIImage {
-        let renderer = ScrambleDiagramImageRenderer()
-        activeRenderers[renderer.id] = renderer
-        return try await withCheckedThrowingContinuation { continuation in
-            renderer.continuation = continuation
-            renderer.webView.loadHTMLString(
-                ScrambleDiagramWebView.html(
-                    puzzleKey: puzzleKey,
-                    scramble: scramble,
-                    colorScheme: colorScheme,
-                    strokeScale: strokeScale ?? (DiagramStrokeStyle(rawValue: UserDefaults.standard.string(forKey: "scrambleDiagramStrokeStyle") ?? "thin") ?? .thin).scale
-                ),
-                baseURL: Bundle.main.resourceURL
-            )
+        let stroke = strokeScale ?? (DiagramStrokeStyle(rawValue: UserDefaults.standard.string(
+            forKey: "scrambleDiagramStrokeStyle") ?? "thin") ?? .thin).scale
+        guard let geometry = await NativeScrambleDiagramRenderer.prepare(
+            puzzleKey: puzzleKey, scramble: scramble, colorScheme: colorScheme,
+            strokeScale: stroke, scale: 2
+        ) else {
+            try Task.checkCancellation()
+            throw ContentImageActionError.unavailable
         }
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.evaluateJavaScript("document.getElementById('diagram').src") { [weak self] value, error in
-            guard let self else { return }
-            if let error {
-                finish(.failure(error))
-                return
-            }
-            guard let dataURL = value as? String,
-                  let comma = dataURL.firstIndex(of: ","),
-                  let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...])),
-                  let image = UIImage(data: data) else {
-                finish(.failure(ContentImageActionError.unavailable))
-                return
-            }
-            finish(.success(image))
+        let worker = Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard !Task.isCancelled else { return nil }
+            return geometry.rasterize()
         }
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        finish(.failure(error))
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        didFailProvisionalNavigation navigation: WKNavigation!,
-        withError error: Error
-    ) {
-        finish(.failure(error))
-    }
-
-    private func finish(_ result: Result<UIImage, Error>) {
-        guard let continuation else { return }
-        self.continuation = nil
-        Self.activeRenderers[id] = nil
-        continuation.resume(with: result)
+        let image = await withTaskCancellationHandler(operation: { await worker.value },
+                                                       onCancel: { worker.cancel() })
+        try Task.checkCancellation()
+        guard let image else { throw ContentImageActionError.unavailable }
+        return UIImage(cgImage: image, scale: 2, orientation: .up)
     }
 }
 
-/// Immutable bundled code is read/escaped once, not eleven file reads and JSON
-/// encodings per diagram. Static initialization is thread safe and bounded.
 nonisolated enum ScrambleDiagramResources {
-    static var encodedSources: String { ScrambleDiagramWebView.sourceEntries }
-    static func prewarm() { _ = encodedSources }
-}
+    static let moduleNames = [
+        "main", "mathlib", "raster_geometry", "fto_state", "cubes/fto", "cubes/nnn",
+        "cubes/clk", "cubes/megaminx", "cubes/pyraminx", "cubes/skewb", "cubes/squareone"
+    ]
+    private static let sources = Dictionary(uniqueKeysWithValues: moduleNames.map { ($0, loadJavaScript(relativePath: "\($0).js")) })
+    static func source(for name: String) -> String? { sources[name] }
+    static let vectorCanvas = loadJavaScript(relativePath: "vector_canvas.js")
+    static func prewarm() { _ = sources; _ = vectorCanvas }
 
-private struct ScrambleDiagramWebView: UIViewRepresentable {
-    let puzzleKey: String
-    let scramble: String
-    let colorScheme: String
-    var strokeScale: Double = 1
-
-    final class Coordinator {
-        var lastStrokeScale: Double?
-        var lastPuzzleKey: String?
-        var lastScramble: String?
-        var lastColorScheme: String?
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.isOpaque = false
-        webView.backgroundColor = .clear
-        webView.scrollView.backgroundColor = .clear
-        webView.scrollView.isScrollEnabled = false
-        loadIfNeeded(webView, coordinator: context.coordinator, force: true)
-        return webView
-    }
-
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        loadIfNeeded(webView, coordinator: context.coordinator, force: false)
-    }
-
-    private func loadIfNeeded(_ webView: WKWebView, coordinator: Coordinator, force: Bool) {
-        guard force
-            || coordinator.lastPuzzleKey != puzzleKey
-            || coordinator.lastScramble != scramble
-            || coordinator.lastColorScheme != colorScheme || coordinator.lastStrokeScale != strokeScale else {
-            return
-        }
-        coordinator.lastPuzzleKey = puzzleKey
-        coordinator.lastScramble = scramble
-        coordinator.lastColorScheme = colorScheme
-        coordinator.lastStrokeScale = strokeScale
-        webView.loadHTMLString(Self.html(puzzleKey: puzzleKey, scramble: scramble, colorScheme: colorScheme, strokeScale: strokeScale), baseURL: Bundle.main.resourceURL)
-    }
-
-    nonisolated fileprivate static let sourceEntries: String = {
-        let sourceMap: [String: String] = [
-            "main": loadJavaScript(relativePath: "main.js"),
-            "mathlib": loadJavaScript(relativePath: "mathlib.js"),
-            "raster_geometry": loadJavaScript(relativePath: "raster_geometry.js"),
-            "fto_engine": loadJavaScript(relativePath: "fto_engine.js"),
-            "cubes/fto": loadJavaScript(relativePath: "cubes/fto.js"),
-            "cubes/nnn": loadJavaScript(relativePath: "cubes/nnn.js"),
-            "cubes/clk": loadJavaScript(relativePath: "cubes/clk.js"),
-            "cubes/megaminx": loadJavaScript(relativePath: "cubes/megaminx.js"),
-            "cubes/pyraminx": loadJavaScript(relativePath: "cubes/pyraminx.js"),
-            "cubes/skewb": loadJavaScript(relativePath: "cubes/skewb.js"),
-            "cubes/squareone": loadJavaScript(relativePath: "cubes/squareone.js"),
-        ]
-
-        return sourceMap.map { key, value in
-            "\(javaScriptLiteral(key)): \(javaScriptLiteral(value))"
-        }
-        .sorted()
-        .joined(separator: ",\n")
-    }()
-
-    fileprivate static func html(puzzleKey: String, scramble: String, colorScheme: String, strokeScale: Double = 1) -> String {
-        return """
-        <!doctype html>
-        <html>
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-          <style>
-            :root { color-scheme: light dark; }
-            html, body {
-              margin: 0;
-              padding: 0;
-              width: 100%;
-              height: 100%;
-              background: transparent;
-              overflow: hidden;
-              font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-            }
-            body {
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              min-height: 0;
-            }
-            #wrap {
-              width: 100%;
-              height: 100%;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              padding: 0;
-              box-sizing: border-box;
-            }
-            #diagram {
-              width: auto;
-              height: auto;
-              max-width: 100%;
-              max-height: 100%;
-              object-fit: contain;
-              display: none;
-            }
-            #message {
-              color: rgba(60, 60, 67, 0.7);
-              font-size: 15px;
-              text-align: center;
-              padding: 16px;
-            }
-          </style>
-        </head>
-        <body>
-          <div id="wrap">
-            <img id="diagram" alt="Scramble diagram" />
-            <div id="message">Rendering scramble…</div>
-          </div>
-          <script>
-            const sourceMap = {
-            \(sourceEntries)
-            };
-
-            globalThis.cubeFlowDiagramStrokeScale = \(strokeScale);
-            const fittedStrokePuzzle = /^(222|333|444|555|666|777|fto)$/.test(\(javaScriptLiteral(puzzleKey)));
-            const factories = {};
-            const cache = {};
-
-            const canvasShim = {
-              createCanvas: function(width, height) {
-                // Rasterize at the final fitted size; CSS must not downsample thin strokes.
-                const dpr = Math.max(window.devicePixelRatio || 1, 1);
-                const fit = Math.min(window.innerWidth / width, window.innerHeight / height);
-                const pixelWidth = Math.max(1, Math.floor(width * fit * dpr));
-                const scale = pixelWidth / width;
-                const canvas = document.createElement("canvas");
-                canvas.width = pixelWidth;
-                canvas.height = Math.ceil(height * scale);
-                canvas.style.width = canvas.width / dpr + "px";
-                canvas.style.height = canvas.height / dpr + "px";
-                const originalGetContext = canvas.getContext.bind(canvas);
-                canvas.getContext = function(type, ...args) {
-                  const context = originalGetContext(type, ...args);
-                  if (type === "2d" && context && !context.__cubeFlowScaled) {
-                    context.scale(scale, scale);
-                  if (!fittedStrokePuzzle && globalThis.cubeFlowDiagramStrokeScale > 1) {
-                    // Retain the thin geometry by default; inset only the heavier legacy paths.
-                    // Include worst-case miter reach plus a transparent backing pixel.
-                    const inset = context.lineWidth * globalThis.cubeFlowDiagramStrokeScale * context.miterLimit / 2 + 1 / scale;
-                    context.translate(inset, inset);
-                    context.scale((width - 2 * inset) / width, (height - 2 * inset) / height);
-                    let prototype = Object.getPrototypeOf(context);
-                    let descriptor;
-                    while (prototype && !descriptor) {
-                      descriptor = Object.getOwnPropertyDescriptor(prototype, "lineWidth");
-                      prototype = Object.getPrototypeOf(prototype);
-                    }
-                    if (descriptor) Object.defineProperty(context, "lineWidth", {
-                      get: () => descriptor.get.call(context) / globalThis.cubeFlowDiagramStrokeScale,
-                      set: value => descriptor.set.call(context, value * globalThis.cubeFlowDiagramStrokeScale)
-                    });
-                    context.lineWidth = 1;
-                  }
-                    context.__cubeFlowScaled = true;
-                  }
-                  return context;
-                };
-                canvas.toBuffer = () => {
-                  const image = document.getElementById("diagram");
-                  image.style.width = canvas.style.width;
-                  image.style.height = canvas.style.height;
-                  return canvas.toDataURL("image/png");
-                };
-                return canvas;
-              }
-            };
-
-            function normalize(parts) {
-              const output = [];
-              for (const part of parts) {
-                if (!part || part === ".") continue;
-                if (part === "..") output.pop();
-                else output.push(part);
-              }
-              return output.join("/");
-            }
-
-            function stripExtension(path) {
-              return path.endsWith(".js") ? path.slice(0, -3) : path;
-            }
-
-            function resolve(from, request) {
-              if (request === "canvas") return "canvas";
-              if (!request.startsWith(".")) return stripExtension(request);
-              const base = from.split("/");
-              base.pop();
-              return stripExtension(normalize(base.concat(request.split("/"))));
-            }
-
-            function defineModule(name, source) {
-              factories[name] = new Function("require", "module", "exports", source);
-            }
-
-            function requireModule(name) {
-              if (name === "canvas") return canvasShim;
-              if (cache[name]) return cache[name].exports;
-              const factory = factories[name];
-              if (!factory) throw new Error("Missing module: " + name);
-              const module = { exports: {} };
-              cache[name] = module;
-              const localRequire = (request) => requireModule(resolve(name, request));
-              factory(localRequire, module, module.exports);
-              return module.exports;
-            }
-
-            Object.entries(sourceMap).forEach(([name, source]) => defineModule(name, source));
-
-            function render() {
-              const image = document.getElementById("diagram");
-              const message = document.getElementById("message");
-              try {
-                const scrambleImage = requireModule("main");
-                const result = scrambleImage.genImage(\(javaScriptLiteral(puzzleKey)), \(javaScriptLiteral(scramble)), \(javaScriptLiteral(colorScheme)));
-                const dataURL = typeof result === "string"
-                  ? result
-                  : (result && typeof result.toDataURL === "function" ? result.toDataURL("image/png") : "");
-                if (!dataURL) throw new Error("Empty render result");
-                image.src = dataURL;
-                image.style.display = "block";
-                message.style.display = "none";
-              } catch (error) {
-                console.error(error);
-                message.textContent = "Unable to render scramble: " + String((error && (error.stack || error.message)) || error);
-                image.style.display = "none";
-              }
-            }
-
-            render();
-            window.addEventListener("resize", render);
-          </script>
-        </body>
-        </html>
-        """
-    }
-
-    nonisolated private static func loadJavaScript(relativePath: String) -> String {
+    private static func loadJavaScript(relativePath: String) -> String {
         for candidate in resourceCandidates(relativePath: relativePath) {
             if let url = candidate, let content = try? String(contentsOf: url, encoding: .utf8) {
                 return content
@@ -1334,7 +1070,7 @@ private struct ScrambleDiagramWebView: UIViewRepresentable {
         return ""
     }
 
-    nonisolated private static func resourceCandidates(relativePath: String) -> [URL?] {
+    private static func resourceCandidates(relativePath: String) -> [URL?] {
         let relative = relativePath.split(separator: "/").map(String.init)
         let fileName = relative.last
         let base = Bundle.main.resourceURL
@@ -1356,10 +1092,5 @@ private struct ScrambleDiagramWebView: UIViewRepresentable {
         ] + [base.flatMap { root in fileName.map { root.appendingPathComponent($0, isDirectory: false) } }]
     }
 
-    nonisolated private static func javaScriptLiteral(_ string: String) -> String {
-        let data = try? JSONSerialization.data(withJSONObject: [string])
-        let encoded = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
-        return String(encoded.dropFirst().dropLast())
-    }
 }
 #endif

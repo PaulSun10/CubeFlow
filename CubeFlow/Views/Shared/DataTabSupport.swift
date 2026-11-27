@@ -34,6 +34,11 @@ struct RecordSnapshot: Sendable {
 }
 
 struct SessionSolveSample: Identifiable, Sendable {
+    private nonisolated final class AttemptBox: Sendable {
+        let value: EventAttempt
+        init(_ value: EventAttempt) { self.value = value }
+    }
+
     let id: UUID
     let date: Date
     let time: Double
@@ -42,8 +47,9 @@ struct SessionSolveSample: Identifiable, Sendable {
     let comment: String
     let eventRawValue: String
     let inputSourceRaw: String?
+    private let attemptBox: AttemptBox?
 
-    nonisolated init(id: UUID, date: Date, time: Double, resultRaw: String, scramble: String, comment: String, eventRawValue: String, inputSourceRaw: String? = nil) {
+    nonisolated init(id: UUID, date: Date, time: Double, resultRaw: String, scramble: String, comment: String, eventRawValue: String, inputSourceRaw: String? = nil, eventAttempt: EventAttempt? = nil) {
         self.id = id
         self.date = date
         self.time = time
@@ -52,11 +58,15 @@ struct SessionSolveSample: Identifiable, Sendable {
         self.comment = comment
         self.eventRawValue = eventRawValue
         self.inputSourceRaw = inputSourceRaw
+        attemptBox = eventAttempt.map(AttemptBox.init)
     }
 
     nonisolated var inputSource: SolveInputSource? { inputSourceRaw.flatMap(SolveInputSource.init(rawValue:)) }
+    nonisolated var isEventAttempt: Bool { inputSourceRaw == EventAttempt.storageSource }
+    nonisolated var eventAttempt: EventAttempt? { attemptBox?.value }
 
     nonisolated var adjustedTime: Double? {
+        guard !isEventAttempt else { return nil }
         switch SolveResult(rawValue: resultRaw) ?? .solved {
         case .solved:
             return time
@@ -73,6 +83,41 @@ struct SessionSnapshotKey: Equatable, Sendable {
     let solveCount: Int
     let languageCode: String
     let timeDecimals: Int
+    var event: PuzzleEvent? = nil
+    var revision = 0
+}
+
+nonisolated struct SolveStatisticsScope: Hashable, Sendable {
+    let sessionID: UUID
+    let event: PuzzleEvent
+}
+
+nonisolated enum DataEventSelectorVisibility {
+    static func shows(events: Set<PuzzleEvent>, scramble: PuzzleEvent, viewed: PuzzleEvent) -> Bool {
+        guard let only = events.first else { return false }
+        return events.count > 1 || only != scramble || only != viewed
+    }
+}
+
+nonisolated struct EventScopedSolveStatistics: Sendable {
+    let history: [SessionSolveSample]
+    let timed: [SessionSolveSample]
+    let attempts: [SessionSolveSample]
+
+    init(samples: [SessionSolveSample], event: PuzzleEvent) {
+        let matching = samples.filter { event.matchesStatisticsEvent($0.eventRawValue) }
+        history = matching
+        if event.usesTypedAttemptStatistics {
+            timed = []
+            attempts = matching.filter {
+                guard let attempt = $0.eventAttempt else { return false }
+                return attempt.isFMCOutcome == (event == .threeByThreeFM)
+            }
+        } else {
+            timed = matching.filter { !$0.isEventAttempt }
+            attempts = []
+        }
+    }
 }
 
 struct SessionStatisticsSnapshot: Equatable, Sendable {

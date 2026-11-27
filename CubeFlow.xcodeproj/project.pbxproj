@@ -23,22 +23,10 @@
 		};
 /* End PBXContainerItemProxy section */
 
-/* Begin PBXCopyFilesBuildPhase section */
-		B53000032F7A000000000001 /* Embed TNoodle Runtime */ = {
-			isa = PBXCopyFilesBuildPhase;
-			dstPath = "";
-			dstSubfolder = Frameworks;
-			files = (
-			);
-			name = "Embed TNoodle Runtime";
-		};
-/* End PBXCopyFilesBuildPhase section */
-
 /* Begin PBXFileReference section */
 		905DBA372F54AEB0001095EF /* CubeFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CubeFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		905DBA462F54AEB2001095EF /* CubeFlowTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CubeFlowTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		905DBA502F54AEB2001095EF /* CubeFlowUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CubeFlowUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		B53000052F7A000000000001 /* Vendor/TNoodleLibNative.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Vendor/TNoodleLibNative.xcframework; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -81,7 +69,6 @@
 		905DBA2E2F54AEB0001095EF = {
 			isa = PBXGroup;
 			children = (
-				B53000052F7A000000000001 /* Vendor/TNoodleLibNative.xcframework */,
 				905DBA392F54AEB0001095EF /* CubeFlow */,
 				905DBA492F54AEB2001095EF /* CubeFlowTests */,
 				905DBA532F54AEB2001095EF /* CubeFlowUITests */,
@@ -106,10 +93,9 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 905DBA5A2F54AEB2001095EF /* Build configuration list for PBXNativeTarget "CubeFlow" */;
 			buildPhases = (
+				B53000072F7A000000000001 /* Build Rust Scrambler */,
 				905DBA332F54AEB0001095EF /* Sources */,
 				905DBA342F54AEB0001095EF /* Frameworks */,
-				B53000032F7A000000000001 /* Embed TNoodle Runtime */,
-				B53000062F7A000000000001 /* Sign TNoodle Runtime */,
 				905DBA352F54AEB0001095EF /* Resources */,
 			);
 			buildRules = (
@@ -245,19 +231,22 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		B53000062F7A000000000001 /* Sign TNoodle Runtime */ = {
+		B53000072F7A000000000001 /* Build Rust Scrambler */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			inputPaths = (
-				"$(PROJECT_DIR)/Vendor/TNoodleLibNative.xcframework/ios-arm64/lib-scrambles.dylib",
-				"$(PROJECT_DIR)/Config/TNoodleRuntime/Info.plist",
-				"$(PROJECT_DIR)/Scripts/package-tnoodle-framework.sh",
+				"$(PROJECT_DIR)/RustScrambler/Cargo.toml",
+				"$(PROJECT_DIR)/RustScrambler/Cargo.lock",
+				"$(PROJECT_DIR)/RustScrambler/src/lib.rs",
+				"$(PROJECT_DIR)/Scripts/build-rust-scrambler.sh",
 			);
-			name = "Sign TNoodle Runtime";
+			name = "Build Rust Scrambler";
+			outputPaths = (
+				"$(TARGET_TEMP_DIR)/libcubeflow_scrambler.a",
+			);
 			shellPath = /bin/sh;
 			shellScript = (
-				"/bin/sh \"${PROJECT_DIR}/Scripts/package-tnoodle-framework.sh\"",
-				"",
+				"/bin/sh \"${PROJECT_DIR}/Scripts/build-rust-scrambler.sh\"",
 			);
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -435,7 +424,6 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/CubeFlow/Vendor/min2phaseCXX/include",
-					"$(PROJECT_DIR)/Vendor/TNoodleLibNative.xcframework/ios-arm64/Headers",
 				);
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = CubeFlow;
@@ -456,6 +444,11 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 11.5;
 				MARKETING_VERSION = 0.15.0;
+				"OTHER_LDFLAGS[sdk=iphone*]" = (
+					"$(inherited)",
+					"$(TARGET_TEMP_DIR)/libcubeflow_scrambler.a",
+					"-liconv",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.paulsun.cubeflow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -493,7 +486,6 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(PROJECT_DIR)/CubeFlow/Vendor/min2phaseCXX/include",
-					"$(PROJECT_DIR)/Vendor/TNoodleLibNative.xcframework/ios-arm64/Headers",
 				);
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = CubeFlow;
@@ -514,6 +506,11 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 11.5;
 				MARKETING_VERSION = 0.15.0;
+				"OTHER_LDFLAGS[sdk=iphone*]" = (
+					"$(inherited)",
+					"$(TARGET_TEMP_DIR)/libcubeflow_scrambler.a",
+					"-liconv",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.paulsun.cubeflow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;

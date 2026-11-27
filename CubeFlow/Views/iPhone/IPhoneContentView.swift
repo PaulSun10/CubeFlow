@@ -157,10 +157,17 @@ struct IPhoneContentView: View {
     @ViewBuilder
     private var timerTabContent: some View {
         #if DEBUG
-        TimerTabView(isActive: selectedTab == .timer, marketingPreviewConfiguration: marketingPreviewConfiguration)
+        TimerTabView(isActive: selectedTab == .timer, marketingPreviewConfiguration: marketingPreviewConfiguration,
+                     openStatisticsData: openTimerStatisticsInData)
         #else
-        TimerTabView(isActive: selectedTab == .timer)
+        TimerTabView(isActive: selectedTab == .timer, openStatisticsData: openTimerStatisticsInData)
         #endif
+    }
+
+    private func openTimerStatisticsInData() {
+        guard selectedTab == .timer, !isDataSelectingSolves else { return }
+        // Timer and Data already resolve the session from the same selection.
+        selectedTab = .data
     }
 
     private var shouldShowTabBottomAccessory: Bool {

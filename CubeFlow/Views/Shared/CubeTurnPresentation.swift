@@ -63,8 +63,8 @@ nonisolated struct CubeLayerTurn: Equatable {
     }
 
     var angle: Double { Double(-side * quarterTurns) * .pi / 2 }
-    func contains(_ position: SIMD3<Int>, size: Int) -> Bool {
-        position[axis] == side * (size - 1)
+    func contains(_ position: SIMD3<Int>, size: Int, layerCount: Int = 1) -> Bool {
+        side * position[axis] >= size - 1 - 2 * (layerCount - 1)
     }
 
     func applying(to facelets: String, size: Int) -> String? {
@@ -74,10 +74,10 @@ nonisolated struct CubeLayerTurn: Equatable {
         return String(permutation.map { input[$0] })
     }
 
-    func applyingGeometrically(to facelets: String, size: Int) -> String? {
+    func applyingGeometrically(to facelets: String, size: Int, layerCount: Int = 1) -> String? {
         let surfaces = CubeSurface.all(size: size)
         let input = Array(facelets)
-        guard !surfaces.isEmpty, input.count == surfaces.count else { return nil }
+        guard !surfaces.isEmpty, input.count == surfaces.count, (1...size).contains(layerCount) else { return nil }
         let indices = Dictionary(uniqueKeysWithValues: surfaces.enumerated().map { ($0.element, $0.offset) })
         var output = input
         let turns = ((-side * quarterTurns) % 4 + 4) % 4
@@ -92,7 +92,8 @@ nonisolated struct CubeLayerTurn: Equatable {
             }
             return v
         }
-        for (index, surface) in surfaces.enumerated() where contains(surface.position, size: size) {
+        for (index, surface) in surfaces.enumerated()
+            where side * surface.position[axis] >= size - 1 - 2 * (layerCount - 1) {
             let destination = CubeSurface(position: rotated(surface.position), normal: rotated(surface.normal))
             guard let target = indices[destination] else { return nil }
             output[target] = input[index]
@@ -128,6 +129,7 @@ nonisolated struct CubeTurnPresentation {
 
     struct Pending: Equatable {
         let turn: CubeLayerTurn
+        let layerCount: Int
         let target: String
         let timestamp: TimeInterval
     }
@@ -177,15 +179,24 @@ nonisolated struct CubeTurnPresentation {
     }
 
     mutating func enqueue(_ notation: String, target: String, timestamp: TimeInterval, now: TimeInterval) {
-        guard isTrusted, let turn = CubeLayerTurn(notation),
-              turn.applying(to: canonical, size: size) == target else {
+        guard let turn = CubeLayerTurn(notation) else {
+            resync(target, trusted: true)
+            return
+        }
+        enqueue(turn, layerCount: 1, target: target, timestamp: timestamp, now: now)
+    }
+
+    mutating func enqueue(_ turn: CubeLayerTurn, layerCount: Int, target: String, timestamp: TimeInterval, now: TimeInterval) {
+        let verified = layerCount == 1 ? turn.applying(to: canonical, size: size)
+            : turn.applyingGeometrically(to: canonical, size: size, layerCount: layerCount)
+        guard isTrusted, verified == target else {
             resync(target, trusted: true)
             return
         }
         canonical = target
         guard tps > 0 else { resync(target, trusted: true); return }
         if current != nil { isCatchingUp = true }
-        pending.append(Pending(turn: turn, target: target, timestamp: timestamp))
+        pending.append(Pending(turn: turn, layerCount: layerCount, target: target, timestamp: timestamp))
         if pending.count > Policy.maximumPendingTurns {
             // An exceptional unrenderable flood remains bounded. Ordinary live
             // catch-up preserves every turn rather than dropping at six moves.

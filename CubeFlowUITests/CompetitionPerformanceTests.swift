@@ -1,7 +1,8 @@
 import XCTest
 
 final class CompetitionPerformanceTests: XCTestCase {
-    @MainActor func testFinalThreeCompetitionLoadingReview() {
+    @MainActor func testFinalThreeCompetitionLoadingReview() throws {
+        try requireLiveProvider()
         continueAfterFailure = false
         for (country, query) in [("CN", "Guangzhou Grand Open"), ("CN", "Beijing Autumn Rivalry"), ("CA", "Toronto Weeknights I")] {
             let app = XCUIApplication()
@@ -37,7 +38,8 @@ final class CompetitionPerformanceTests: XCTestCase {
         }
     }
 
-    @MainActor func testGuangzhouTapToUsefulInfo() {
+    @MainActor func testGuangzhouTapToUsefulInfo() throws {
+        try requireLiveProvider()
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-requestedIPhoneTab", "competitions", "-appLanguage", "en",
@@ -94,15 +96,22 @@ final class CompetitionPerformanceTests: XCTestCase {
         app.launchArguments = ["-requestedIPhoneTab", "explore", "-appLanguage", "en"]
         app.launch()
         XCTAssertTrue(app.navigationBars["Explore"].waitForExistence(timeout: 15))
-        let browse = app.buttons["explore-browse-competitions"].firstMatch
-        for _ in 0..<8 where !browse.isHittable { app.swipeUp() }
-        XCTAssertTrue(browse.isHittable)
+        let browse = app.descendants(matching: .any)["explore-browse-competitions"].firstMatch
+        let lastBrowse = app.descendants(matching: .any)["explore-browse-highlights"].firstMatch
+        // First reveal the bottom of the Browse block, then backtrack if a
+        // swipe moved its first row behind the navigation bar.
+        for _ in 0..<12 {
+            if lastBrowse.exists && lastBrowse.isHittable { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(lastBrowse.isHittable, app.debugDescription)
+        if !browse.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(browse.isHittable, app.debugDescription)
         XCTAssertLessThanOrEqual(browse.images.count, 1, "The decorative chevron may be hidden from accessibility")
         if browse.images.firstMatch.exists {
             XCTAssertGreaterThan(browse.images.firstMatch.frame.midX, browse.frame.midX)
         }
         XCTAssertGreaterThanOrEqual(browse.frame.height, 66)
-        let lastBrowse = app.buttons["explore-browse-highlights"].firstMatch
         for _ in 0..<4 where !lastBrowse.isHittable { app.swipeUp() }
         XCTAssertTrue(lastBrowse.isHittable)
         XCTAssertLessThanOrEqual(lastBrowse.images.count, 1)
@@ -130,7 +139,46 @@ final class CompetitionPerformanceTests: XCTestCase {
         shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }
 
-    @MainActor func testRealBrowserTapToUsefulInfo() {
+    @MainActor func testFixtureSearchFindsPublishedCompetitionWithoutLiveProvider() throws {
+        continueAfterFailure = false
+        let summaries = FileManager.default.temporaryDirectory
+            .appendingPathComponent("competition-search-\(UUID()).json")
+        let records = [("TokyoFixture2026", "Tokyo Fixture Open", "JP"), ("ManilaFixture2026", "Manila Fixture Open", "PH")]
+        let rows: [[String: Any]] = records.map { id, title, region in
+            ["id": id, "name": title, "city": "Fixture City", "venue": "Fixture Venue", "venueAddress": "",
+             "countryISO2": region, "eventIDs": ["333"], "dateRange": "Oct 11, 2026",
+             "url": "https://www.worldcubeassociation.org/competitions/\(id)",
+             "startDate": "2026-10-11T00:00:00Z", "endDate": "2026-10-11T00:00:00Z"]
+        }
+        try JSONSerialization.data(withJSONObject: rows).write(to: summaries, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: summaries) }
+        let app = XCUIApplication()
+        app.launchArguments = ["-requestedIPhoneTab", "competitions", "-appLanguage", "en",
+            "-competition_filter_status", "recent", "-competition_filter_region", "all",
+            "-competition_show_top_cubers", "NO", "--competition-physical-browser"]
+        app.launchEnvironment["CUBEFLOW_PHYSICAL_SUMMARIES"] = summaries.path
+        app.launchEnvironment["CUBEFLOW_COMPETITION_FIXTURE_DATE"] = "2026-10-14T12:00:00Z"
+        app.launch(); defer { app.terminate() }
+        let list = app.collectionViews["competition-long-list"]
+        XCTAssertTrue(list.cells.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        let search = app.buttons["Search competitions"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
+        search.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), app.debugDescription)
+        field.tap()
+        field.typeText("Tokyo")
+        XCTAssertTrue(app.staticTexts["Tokyo Fixture Open"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Manila Fixture Open"].exists)
+    }
+
+    private func requireLiveProvider() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["CUBEFLOW_LIVE_COMPETITION_UI"] == "1",
+                          "Opt-in live provider benchmark")
+    }
+
+    @MainActor func testRealBrowserTapToUsefulInfo() throws {
+        try requireLiveProvider()
         continueAfterFailure = false
         for (country, query) in [("CN", "Beijing Autumn Rivalry"), ("CA", "Toronto Weeknights I")] {
             let app = XCUIApplication()

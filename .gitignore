@@ -2,5 +2,6 @@
 .codex-module-cache/
 .build/
 /build/
+/RustScrambler/target/
 CubeFlow.xcodeproj/xcuserdata/
 CubeFlow.xcodeproj/project.xcworkspace/xcuserdata/

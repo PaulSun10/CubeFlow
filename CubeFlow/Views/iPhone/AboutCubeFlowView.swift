@@ -209,10 +209,10 @@ private struct CubeFlowOpenSourceView: View {
             )
 
             openSourceSection(
-                title: "TNoodle-lib native (CubeLabsNZ / WCA)",
-                license: "GPLv3",
+                title: "tnoodle-rs 0.1.1",
+                license: "GPL-3.0-or-later",
                 detailKey: "about.open_source_tnoodle",
-                url: "https://github.com/CubeLabsNZ/tnoodle-lib-native-v1/tree/e50c528feb8220b99eb66575a748e88391300f1f"
+                url: "https://github.com/enekocm7/cube-tui/tree/373e868f802e0f095bea9353282d9fdca5d1883d/crates/tnoodle-rs"
             )
 
             openSourceSection(

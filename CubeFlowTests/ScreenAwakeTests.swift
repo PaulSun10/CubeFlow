@@ -92,12 +92,23 @@ import XCTest
         battle.mode?(.solo)
         await settle()
         XCTAssertEqual(writes, [true], "Timer stays selected throughout, including after exiting Battle")
-        let request = AppStorage(wrappedValue: "", "requestedIPhoneTab", store: defaults)
-        for tab in ["data", "algs", "explore", "settings"] {
-            request.wrappedValue = tab
-            try await wait { writes.last == false }
-            request.wrappedValue = "timer"
-            try await wait { writes.last == true }
+        func tabController(_ root: UIViewController?) -> UITabBarController? {
+            guard let root else { return nil }
+            return (root as? UITabBarController) ?? root.children.compactMap { tabController($0) }.first
+        }
+        let tabs = try XCTUnwrap(tabController(window.rootViewController))
+        func selectTab(_ index: Int, awake: Bool) async throws {
+            let destination = try XCTUnwrap(tabs.viewControllers?[index])
+            // Exercise native TabView selection, not a rapid write/reset loop on
+            // the one-shot deep-link command (covered by WholeAppPerformanceTests).
+            tabs.selectedViewController = destination
+            tabs.delegate?.tabBarController?(tabs, didSelect: destination)
+            try await wait { tabs.selectedIndex == index && writes.last == awake }
+            print("[ScreenAwakeNavigation] native_tab=\(index) awake=\(awake) writes=\(writes)")
+        }
+        for index in 1...4 {
+            try await selectTab(index, awake: false)
+            try await selectTab(0, awake: true)
         }
         phase.value = .inactive
         try await wait { writes.last == false }
@@ -113,8 +124,8 @@ import XCTest
         phase.value = .active; await settle()
         battle.mode?(.headToHead); await settle()
         battle.mode?(.solo); await settle()
-        request.wrappedValue = "settings"; await settle()
-        request.wrappedValue = "timer"; await settle()
+        try await selectTab(4, awake: false)
+        try await selectTab(0, awake: false)
         XCTAssertEqual(writes.count, count, "A disabled preference stays disabled through navigation and lifecycle changes")
         preference.wrappedValue = true
         try await wait { writes.last == true }

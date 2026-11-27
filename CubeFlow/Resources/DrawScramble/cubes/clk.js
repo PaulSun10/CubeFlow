@@ -25,8 +25,6 @@ function Transform(arr) {
 var clkImage = (function() {
 
     var Canvas = require("canvas")
-    clkCanvas = new Canvas.createCanvas(375, 180);
-    ctx = clkCanvas.getContext('2d');
 
     function drawClock(color, trans, time, pointer) {
         if (!ctx) {
@@ -77,6 +75,8 @@ var clkImage = (function() {
     var movestr = ['UR', 'DR', 'DL', 'UL', 'U', 'R', 'D', 'L', 'ALL']
 
     return function(moveseq, colorsIn) {
+        clkCanvas = new Canvas.createCanvas(375, 180);
+        ctx = clkCanvas.getContext('2d');
         var cols = "";
         if(colorsIn === "default") {
             cols = "#ffffff#000000#000000#ffffff#919191#4c4c4c".match(colre);

@@ -14,6 +14,11 @@ import os
     var dataCloseSessionSheet: (() -> Void)?
     var dataSessionSelection: (() -> String)?
     var timerStatisticsReads = 0
+    var timerDisplayTicks = 0
+    var battleDisplayTicks = 0
+    var trainerBodies = 0
+    var trainerClockBodies = 0
+    var settingsPreviewStreak: ((Int, Bool) -> Void)?
 }
 private struct AppPerformanceProbeKey: EnvironmentKey {
     static let defaultValue: AppPerformanceProbe? = nil
@@ -40,6 +45,17 @@ nonisolated enum AppExperienceTrace {
         let main = Thread.isMainThread ? 1 : 0
         signposter.emitEvent("Experience", "\(milestone, privacy: .public) elapsed_ms=\(elapsed) main=\(main)")
         log.info("milestone=\(milestone, privacy: .public) elapsed_ms=\(elapsed) main=\(main)")
+    }
+
+    static func makeScrambleID() -> UUID? { enabled ? UUID() : nil }
+
+    static func scramble(_ stage: StaticString, id: UUID?, presentation: UUID? = nil) {
+        guard enabled, let id else { return }
+        let name = String(describing: stage)
+        let clock = ProcessInfo.processInfo.systemUptime
+        let main = Thread.isMainThread ? 1 : 0
+        let owner = presentation?.uuidString ?? "-"
+        log.info("scramble=\(id.uuidString, privacy: .public) stage=\(name, privacy: .public) uptime=\(clock) main=\(main) presentation=\(owner, privacy: .public)")
     }
 }
 

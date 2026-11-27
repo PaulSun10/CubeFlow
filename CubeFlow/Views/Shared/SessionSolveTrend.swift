@@ -3,7 +3,7 @@ import Foundation
 /// Value-owned by a chart presentation; fresh input creates a fresh snapshot.
 /// Selection/hover changes read the arrays without sorting or rebuilding bins.
 struct SessionSolveTrend {
-    struct Point: Identifiable, Equatable {
+    nonisolated struct Point: Identifiable, Equatable, Sendable {
         let id: UUID
         let date: Date
         let time: Double

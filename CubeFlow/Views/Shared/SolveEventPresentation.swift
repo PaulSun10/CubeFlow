@@ -1,8 +1,22 @@
 import Foundation
 
 extension PuzzleEvent {
+    nonisolated var statisticsAliases: [String] {
+        self == .fourByFourFast ? [rawValue] : Array(Set([rawValue, cubingEventID]))
+    }
+
+    nonisolated var usesTypedAttemptStatistics: Bool {
+        self == .threeByThreeFM || self == .threeByThreeMBLD
+    }
+
+    nonisolated func matchesStatisticsEvent(_ stored: String) -> Bool {
+        statisticsAliases.contains { $0.caseInsensitiveCompare(stored) == .orderedSame }
+    }
+
     nonisolated static func fromSolveEvent(_ raw: String) -> PuzzleEvent? {
-        PuzzleEvent(rawValue: raw) ?? allCases.first { $0.cubingEventID == raw.lowercased() }
+        PuzzleEvent(rawValue: raw)
+            ?? allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame }
+            ?? allCases.first { $0.matchesStatisticsEvent(raw) }
     }
     nonisolated var cubingEventID: String {
         switch self {

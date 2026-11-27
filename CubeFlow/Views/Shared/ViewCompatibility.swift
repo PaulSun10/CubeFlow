@@ -1,5 +1,19 @@
 import SwiftUI
 
+struct SolveDetailCloseSymbol: View {
+    var body: some View { Image(systemName: "xmark") }
+}
+
+/// Fixed optical sizes for custom circular dismissal controls, not native bar items.
+struct CircularDismissalMetrics {
+    let diameter: CGFloat
+    let glyph: CGFloat
+
+    static let compact = Self(diameter: 38, glyph: 18)
+    static let regular = Self(diameter: 44, glyph: 20)
+    static let corner = Self(diameter: 48, glyph: 22)
+}
+
 struct CompatibleNavigationContainer<Content: View>: View {
     private let content: Content
 
@@ -50,8 +64,7 @@ extension View {
 
     @ViewBuilder
     func compatibleGlassFromIOS16<S: Shape>(in shape: S) -> some View {
-        if #available(iOS 16.0, *) {
-            self.compatibleGlass(in: shape)
+        if #available(iOS 16.0, *) {             self.compatibleGlass(in: shape)
         } else {
             self
         }

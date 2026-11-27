@@ -173,10 +173,21 @@ extension NSManagedObjectContext {
         return try fetch(request).first
     }
 
-    nonisolated func fetchSolves(forSessionID sessionID: UUID, ascending: Bool = false) throws -> [Solve] {
+    nonisolated func fetchSolves(forSessionID sessionID: UUID, event: PuzzleEvent? = nil, ascending: Bool = false) throws -> [Solve] {
         let request = Solve.fetchRequest()
-        request.predicate = NSPredicate(format: "session.id == %@", sessionID as CVarArg)
+        let session = NSPredicate(format: "session.id == %@", sessionID as CVarArg)
+        request.predicate = event.map {
+            NSCompoundPredicate(andPredicateWithSubpredicates: [session, $0.statisticsEventPredicate])
+        } ?? session
         request.sortDescriptors = [NSSortDescriptor(keyPath: \Solve.date, ascending: ascending)]
         return try fetch(request)
+    }
+}
+
+extension PuzzleEvent {
+    nonisolated var statisticsEventPredicate: NSPredicate {
+        NSCompoundPredicate(orPredicateWithSubpredicates: statisticsAliases.map {
+            NSPredicate(format: "event ==[c] %@", $0)
+        })
     }
 }
